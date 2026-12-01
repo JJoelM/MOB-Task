@@ -31,12 +31,13 @@ import { EvolutionStatsSection } from "@/components/EvolutionStatsSection";
 const PROGRESS_TABS: Array<{
   id: ProgressSubTab;
   label: string;
+  shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
-  { id: "hud", label: "HUD General", icon: Activity },
-  { id: "gym", label: "Fuerza / Gym", icon: Dumbbell },
-  { id: "body", label: "Cuerpo / Medidas", icon: Ruler },
-  { id: "stats", label: "Tablas e Historial", icon: BarChart3 },
+  { id: "hud", label: "HUD General", shortLabel: "HUD", icon: Activity },
+  { id: "gym", label: "Fuerza / Gym", shortLabel: "Gym", icon: Dumbbell },
+  { id: "body", label: "Cuerpo / Medidas", shortLabel: "Medidas", icon: Ruler },
+  { id: "stats", label: "Tablas e Historial", shortLabel: "Historial", icon: BarChart3 },
 ];
 
 const EMOTION_LABELS: Record<MobEmotionId, string> = {
@@ -141,12 +142,12 @@ export function ProgressHudView() {
         </h1>
       </div>
 
-      {/* Accessible Single-Row Scrollable Tablist (zero dimension shift on selection) */}
+      {/* Accessible Single-Row Tablist (fits all 4 lenses on 320px+ mobile without horizontal clipping) */}
       <div
         role="tablist"
         aria-label="Secciones de progreso"
         onKeyDown={handleTabKeyDown}
-        className="mob-tablist gap-1"
+        className="mob-tablist grid grid-cols-4 sm:flex gap-0.5 sm:gap-1"
       >
         {PROGRESS_TABS.map((tab) => {
           const Icon = tab.icon;
@@ -170,10 +171,16 @@ export function ProgressHudView() {
                   setRequestedProgressTab(tab.id);
                 }
               }}
-              className="min-h-11 inline-flex items-center gap-2 px-3.5 py-2.5 text-sm font-semibold cursor-pointer whitespace-nowrap"
+              className="min-w-0 min-h-11 inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1.5 sm:px-3.5 py-2 sm:py-2.5 text-[11px] sm:text-sm font-semibold cursor-pointer"
             >
               <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{tab.label}</span>
+              <span className="sr-only">{tab.label}</span>
+              <span aria-hidden="true" className="select-none truncate max-w-full sm:hidden">
+                {tab.shortLabel}
+              </span>
+              <span aria-hidden="true" className="select-none hidden sm:inline whitespace-nowrap">
+                {tab.label}
+              </span>
             </button>
           );
         })}
@@ -236,22 +243,31 @@ export function ProgressHudView() {
                       transition={{ type: "spring", stiffness: 280, damping: 28 }}
                     />
                   </div>
-                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
-                    <span>{dominantMeta.subtitle}</span>
-                    <span className="tabular-nums font-medium text-[var(--text-tertiary)] shrink-0">
-                      {(Object.keys(EMOTION_LABELS) as MobEmotionId[])
-                        .map(
-                          (em) =>
-                            `${EMOTION_LABELS[em]} +${state.mobCycleSources[em] || 0}%`
-                        )
-                        .join(" · ")}
-                    </span>
+                  <p className="mt-2.5 text-xs text-[var(--text-secondary)]">
+                    {dominantMeta.subtitle}
+                  </p>
+                  <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px] tabular-nums">
+                    {(Object.keys(EMOTION_LABELS) as MobEmotionId[]).map(
+                      (em) => (
+                        <div
+                          key={em}
+                          className="min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 flex items-center justify-between gap-1"
+                        >
+                          <span className="truncate text-[var(--text-secondary)]">
+                            {EMOTION_LABELS[em]}
+                          </span>
+                          <span className="font-semibold text-[var(--text-primary)] shrink-0">
+                            +{state.mobCycleSources[em] || 0}%
+                          </span>
+                        </div>
+                      )
+                    )}
                   </div>
                 </div>
 
                 {/* Chronological Bitácora de Momentos 100% */}
                 <div className="pt-3.5 border-t border-[var(--border-subtle)] space-y-2.5">
-                  <div className="flex items-baseline justify-between gap-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-1.5">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
                       Bitácora de Momentos 100% ({chronologicalMoments.length})
                     </h3>
@@ -280,7 +296,7 @@ export function ProgressHudView() {
                                 {formatMomentHumanDate(moment.unlockedAt)}
                               </span>
                             </div>
-                            <p className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">
+                            <p className="text-xs text-[var(--text-secondary)] mt-0.5 break-words">
                               Detonante: {moment.triggerAction}
                             </p>
                           </div>

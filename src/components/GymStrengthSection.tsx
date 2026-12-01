@@ -513,25 +513,25 @@ export function GymStrengthSection() {
             </div>
 
             {/* Historical Reference Metrics */}
-            <div className="flex items-center gap-2.5 sm:gap-3">
-              <div className="rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] px-3 py-1.5">
-                <div className="text-[10px] uppercase tracking-wide text-[var(--text-secondary)]">
-                  Última serie registrada
+            <div className="w-full sm:w-auto grid grid-cols-2 sm:flex items-center gap-2 sm:gap-3">
+              <div className="min-w-0 rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wide text-[var(--text-secondary)] truncate">
+                  Última serie
                 </div>
-                <div className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
+                <div className="text-sm font-bold tabular-nums text-[var(--text-primary)] truncate">
                   {activeSummary.lastSet
                     ? `${formatNumberClean(activeSummary.lastSet.weightKg)} kg × ${
                         activeSummary.lastSet.reps
                       }`
-                    : "Sin marca aún"}
+                    : "Sin marca"}
                 </div>
               </div>
 
-              <div className="rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] px-3 py-1.5">
-                <div className="text-[10px] uppercase tracking-wide text-[var(--text-secondary)]">
-                  Mejor 1RM histórico
+              <div className="min-w-0 rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] px-3 py-1.5">
+                <div className="text-[10px] uppercase tracking-wide text-[var(--text-secondary)] truncate">
+                  Mejor 1RM
                 </div>
-                <div className="text-sm font-bold tabular-nums text-[var(--medal-gold)]">
+                <div className="text-sm font-bold tabular-nums text-[var(--medal-gold)] truncate">
                   {activeSummary.best1RmSet
                     ? `${activeSummary.best1RmSet.estimated1RmKg.toFixed(1)} kg`
                     : "—"}
@@ -590,7 +590,7 @@ export function GymStrengthSection() {
                         setWeightStr(String(parsedWeight));
                       }
                     }}
-                    className="min-h-12 w-full flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-center text-lg font-bold tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-action)] focus:outline-none"
+                    className="min-h-12 min-w-0 w-full flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 sm:px-3 text-center text-lg font-bold tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-action)] focus:outline-none"
                     style={{ fontSize: "max(1rem, 1.125rem)" }}
                   />
 
@@ -642,7 +642,7 @@ export function GymStrengthSection() {
                       const clean = Math.max(1, parsedReps || 1);
                       setRepsStr(String(clean));
                     }}
-                    className="min-h-12 w-full flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-center text-lg font-bold tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-action)] focus:outline-none"
+                    className="min-h-12 min-w-0 w-full flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2 sm:px-3 text-center text-lg font-bold tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-action)] focus:outline-none"
                     style={{ fontSize: "max(1rem, 1.125rem)" }}
                   />
 
