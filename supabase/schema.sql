@@ -145,14 +145,27 @@ create table if not exists public.nutrition_logs_phase2 (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
   logged_date date not null default current_date,
-  source text not null check (source in ('usda_fdc', 'open_food_facts')),
-  external_id text not null,
+  meal_slot text not null default 'lunch' check (meal_slot in ('breakfast', 'lunch', 'snack', 'dinner')),
+  source text not null check (source in ('usda_base', 'open_food_facts', 'usda_api', 'custom')),
+  external_id text,
+  brand text,
   food_name text not null,
-  grams numeric(6,1) not null,
-  kcal numeric(6,1) not null,
-  protein_g numeric(5,1) not null,
-  carbs_g numeric(5,1) not null,
-  fat_g numeric(5,1) not null
+  portion_label text not null default '100 g',
+  grams numeric(6,1) not null check (grams > 0),
+  kcal int not null check (kcal >= 0),
+  protein_g numeric(5,1) not null check (protein_g >= 0),
+  carbs_g numeric(5,1) not null check (carbs_g >= 0),
+  fat_g numeric(5,1) not null check (fat_g >= 0),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.water_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  logged_date date not null default current_date,
+  amount_ml int not null default 0 check (amount_ml >= 0),
+  updated_at timestamptz not null default now(),
+  unique (user_id, logged_date)
 );
 
 alter table public.profiles enable row level security;
@@ -162,6 +175,8 @@ alter table public.tasks enable row level security;
 alter table public.body_metrics_phase2 enable row level security;
 alter table public.gym_exercises enable row level security;
 alter table public.gym_sets enable row level security;
+alter table public.nutrition_logs_phase2 enable row level security;
+alter table public.water_logs enable row level security;
 
 create policy "Users manage own profile" on public.profiles for all using (auth.uid() = id);
 create policy "Users manage own habits" on public.habits for all using (auth.uid() = user_id);
@@ -170,3 +185,5 @@ create policy "Users manage own tasks" on public.tasks for all using (auth.uid()
 create policy "Users manage own body metrics" on public.body_metrics_phase2 for all using (auth.uid() = user_id);
 create policy "Users manage own gym exercises" on public.gym_exercises for all using (auth.uid() = user_id);
 create policy "Users manage own gym sets" on public.gym_sets for all using (auth.uid() = user_id);
+create policy "Users manage own nutrition logs" on public.nutrition_logs_phase2 for all using (auth.uid() = user_id);
+create policy "Users manage own water logs" on public.water_logs for all using (auth.uid() = user_id);
