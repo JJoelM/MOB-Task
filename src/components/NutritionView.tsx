@@ -1578,8 +1578,8 @@ export function NutritionView() {
                       pattern="[0-9]{8,14}"
                       enterKeyHint="search"
                       autoCapitalize="none"
+                      autoCorrect="off"
                       spellCheck={false}
-                      {...({ autocorrect: "off" } as Record<string, string>)}
                       value={barcodeStr}
                       aria-invalid={barcodeError ? "true" : undefined}
                       aria-describedby={
