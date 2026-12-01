@@ -1075,12 +1075,12 @@ export function NutritionView() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.96 }}
                 onClick={() => addWaterMl(250)}
-                className="min-h-12 rounded-2xl border border-[var(--accent-focus)]/40 bg-[var(--accent-focus-soft)] px-2.5 py-2 text-xs font-bold text-[var(--accent-focus)] hover:border-[var(--accent-focus)] transition-colors cursor-pointer tabular-nums"
+                className="min-w-0 min-h-12 rounded-2xl border border-[var(--accent-focus)]/40 bg-[var(--accent-focus-soft)] px-1.5 sm:px-2.5 py-2 text-[11px] sm:text-xs font-bold leading-tight text-center text-[var(--accent-focus)] hover:border-[var(--accent-focus)] transition-colors cursor-pointer tabular-nums"
               >
                 +250 ml (Vaso)
               </motion.button>
@@ -1089,7 +1089,7 @@ export function NutritionView() {
                 type="button"
                 whileTap={{ scale: 0.96 }}
                 onClick={() => addWaterMl(500)}
-                className="min-h-12 rounded-2xl border border-[var(--accent-sage)]/40 bg-[var(--accent-sage-soft)] px-2.5 py-2 text-xs font-bold text-[var(--accent-sage)] hover:border-[var(--accent-sage)] transition-colors cursor-pointer tabular-nums"
+                className="min-w-0 min-h-12 rounded-2xl border border-[var(--accent-sage)]/40 bg-[var(--accent-sage-soft)] px-1.5 sm:px-2.5 py-2 text-[11px] sm:text-xs font-bold leading-tight text-center text-[var(--accent-sage)] hover:border-[var(--accent-sage)] transition-colors cursor-pointer tabular-nums"
               >
                 +500 ml (Botella)
               </motion.button>
@@ -1100,7 +1100,7 @@ export function NutritionView() {
                 onClick={() => addWaterMl(-250)}
                 disabled={todayWaterMl <= 0}
                 aria-label="Deshacer 250 ml de agua"
-                className="min-h-12 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs font-semibold text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer tabular-nums"
+                className="min-w-0 min-h-12 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 sm:px-2.5 py-2 text-[11px] sm:text-xs font-semibold leading-tight text-center text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer tabular-nums"
               >
                 -250 ml
               </motion.button>
@@ -1369,8 +1369,8 @@ export function NutritionView() {
                         type="search"
                         enterKeyHint="search"
                         autoCapitalize="none"
+                        autoCorrect="off"
                         spellCheck={false}
-                        {...({ autocorrect: "off" } as Record<string, string>)}
                         value={foodQuery}
                         aria-invalid={foodQueryError ? "true" : undefined}
                         aria-describedby={

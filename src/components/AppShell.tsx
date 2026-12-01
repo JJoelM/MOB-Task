@@ -73,7 +73,7 @@ export function AppShell({
   const todayNutritionMedal = state.nutritionMedalByDate[todayKey];
 
   return (
-    <div className="min-h-dvh flex flex-col lg:flex-row bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="min-h-dvh w-full max-w-full flex flex-col lg:flex-row bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Desktop Left Sidebar */}
       <aside className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col lg:justify-between border-r border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-5 sticky top-0 h-dvh">
         <div>
@@ -286,8 +286,8 @@ export function AppShell({
       </header>
 
       {/* Main Content Area + Desktop Collapsible Right HUD Panel */}
-      <div className="flex-1 flex min-w-0">
-        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 pt-5 pb-24 lg:py-7 max-w-3xl mx-auto w-full">
+      <div className="flex-1 flex min-w-0 w-full max-w-full">
+        <main className="flex-1 min-w-0 w-full max-w-3xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-5 pb-28 lg:py-7">
           <div className="hidden lg:flex justify-end mb-2">
             <button
               type="button"
@@ -428,15 +428,17 @@ export function AppShell({
         )}
       </div>
 
-      {/* Mobile Bottom Tab Bar (<11% dvh, thumb-reachable, 5 compact columns) */}
+      {/* Mobile Bottom Tab Bar (<11% dvh, thumb-reachable, 5 compact columns, safe-area aware) */}
       <nav
         aria-label="Navegación móvil"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-20 border-t border-[var(--border-subtle)] bg-[var(--bg-card)]/95 backdrop-blur-md px-1.5 sm:px-2 py-1.5"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-20 w-full max-w-full border-t border-[var(--border-subtle)] bg-[var(--bg-card)]/96 backdrop-blur-md px-1 sm:px-2 pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))]"
       >
-        <div className="grid grid-cols-5 gap-0.5 sm:gap-1 max-w-lg mx-auto">
+        <div className="grid grid-cols-5 gap-0.5 sm:gap-1 w-full max-w-lg mx-auto">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeNav === item.id;
+            const mobileShortLabel =
+              item.id === "plan" ? "Plan" : item.label;
             return (
               <button
                 key={item.id}
@@ -446,7 +448,7 @@ export function AppShell({
                   soundEngine.playTap();
                   onSelectNav(item.id);
                 }}
-                className={`min-w-0 relative flex flex-col items-center justify-center px-1 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`min-w-0 w-full min-h-11 relative flex flex-col items-center justify-center px-0.5 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-medium transition-colors cursor-pointer ${
                   isActive
                     ? "text-[var(--accent-action)] font-semibold"
                     : "text-[var(--text-secondary)]"
@@ -455,12 +457,24 @@ export function AppShell({
                 {isActive && (
                   <motion.span
                     layoutId="mobile-nav-pill"
-                    className="absolute inset-x-2.5 top-0.5 h-0.5 rounded-full bg-[var(--accent-action)]"
+                    className="absolute inset-x-2 top-0.5 h-0.5 rounded-full bg-[var(--accent-action)]"
                     transition={{ type: "spring", stiffness: 460, damping: 34 }}
                   />
                 )}
                 <Icon className="w-4 h-4 mb-0.5 shrink-0" aria-hidden="true" />
-                <span className="truncate max-w-full leading-tight">{item.label}</span>
+                <span className="sr-only">{item.label}</span>
+                <span
+                  aria-hidden="true"
+                  className="select-none block w-full truncate text-center leading-tight sm:hidden"
+                >
+                  {mobileShortLabel}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="select-none hidden sm:block w-full truncate text-center leading-tight"
+                >
+                  {item.label}
+                </span>
               </button>
             );
           })}
@@ -470,7 +484,7 @@ export function AppShell({
       {/* Non-blocking Tactile Toast Stack */}
       <div
         aria-live="polite"
-        className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-40 flex flex-col gap-2 max-w-xs w-full pointer-events-none"
+        className="fixed bottom-20 lg:bottom-6 left-4 right-4 sm:left-auto lg:right-6 z-40 flex flex-col gap-2 sm:max-w-xs sm:w-full pointer-events-none"
       >
         <AnimatePresence>
           {toasts.map((t) => (

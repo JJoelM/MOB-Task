@@ -116,9 +116,9 @@ export function TodayView({
         </div>
 
         {/* Compact Progress + Consistency Pill (1-second mobile scan without header clutter) */}
-        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-2">
-          <div className="flex items-center gap-2.5">
-            <div className="text-right">
+        <div className="w-full sm:w-auto flex flex-wrap items-center justify-between sm:justify-start gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="sm:text-right min-w-0">
               <div className="text-[11px] text-[var(--text-secondary)]">
                 Avance hoy {completionPct}%
               </div>
@@ -126,7 +126,7 @@ export function TodayView({
                 {completedCount}/{totalCount} acciones
               </div>
             </div>
-            <div className="w-9 h-2 rounded-full bg-[var(--bg-muted)] overflow-hidden">
+            <div className="w-9 h-2 rounded-full bg-[var(--bg-muted)] overflow-hidden shrink-0">
               <motion.div
                 className="h-full rounded-full bg-[var(--accent-action)]"
                 animate={{ width: `${completionPct}%` }}
@@ -134,9 +134,9 @@ export function TodayView({
             </div>
           </div>
 
-          <div className="h-7 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+          <div className="hidden xs:block sm:block h-7 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
 
-          <div className="flex items-center gap-1.5 tabular-nums">
+          <div className="flex items-center gap-1.5 tabular-nums min-w-0">
             <div>
               <div className="text-[11px] text-[var(--text-secondary)]">
                 Consistencia
@@ -170,7 +170,7 @@ export function TodayView({
             onFocus={() => setComposerExpanded(true)}
             onChange={(e) => setQuickTitle(e.target.value)}
             placeholder="Añadir tarea o misión para hoy..."
-            className="flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none py-1"
+            className="min-w-0 flex-1 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none py-1"
           />
           {quickTitle.trim() && (
             <motion.button
@@ -543,9 +543,9 @@ function HabitRowCard({
             <HabitIcon name={habit.icon} className="w-4 h-4" />
           </div>
 
-          <div className="min-w-0">
+          <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-[var(--text-primary)] truncate">
+              <h3 className="text-sm font-semibold text-[var(--text-primary)] break-words sm:truncate">
                 {habit.title}
               </h3>
               <span className="text-[11px] font-medium text-[var(--text-secondary)]">
@@ -553,13 +553,15 @@ function HabitRowCard({
               </span>
               {habit.isSharedDuo && partnerName && (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--bg-muted)] text-[var(--text-secondary)]">
-                  <Users className="w-3 h-3 text-[var(--accent-action)]" />
-                  Dúo {partnerCompleted ? `· ${partnerName} listo` : `con ${partnerName}`}
+                  <Users className="w-3 h-3 text-[var(--accent-action)] shrink-0" />
+                  <span className="truncate">
+                    Dúo {partnerCompleted ? `· ${partnerName} listo` : `con ${partnerName}`}
+                  </span>
                 </span>
               )}
             </div>
 
-            <p className="text-xs text-[var(--text-secondary)] mt-0.5 truncate">
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5 break-words sm:truncate">
               {currentTier ? (
                 <span className="font-medium text-[var(--accent-sage)]">
                   Medalla {MEDAL_STYLES[currentTier].name} conseguida ·{" "}
@@ -575,7 +577,7 @@ function HabitRowCard({
         </div>
 
         {/* Tactile Bronze / Silver / Gold Selector + Play Timer + Gym Shortcut */}
-        <div className="flex flex-wrap items-center justify-end gap-1.5 self-end sm:self-center shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-1.5 w-full sm:w-auto sm:self-center shrink-0">
           {isStrengthHabit && onOpenGymTracker && (
             <motion.button
               type="button"
@@ -676,8 +678,8 @@ function TaskCard({
           : "border-[var(--border-subtle)] bg-[var(--bg-card)]"
       }`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+        <div className="flex items-start gap-3 flex-1 min-w-0">
           <motion.button
             type="button"
             whileTap={{ scale: 0.88 }}
@@ -694,10 +696,10 @@ function TaskCard({
             {task.completed && <Check className="w-3.5 h-3.5" />}
           </motion.button>
 
-          <div className="min-w-0">
+          <div className="flex-1 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span
-                className={`text-sm font-semibold leading-snug ${
+                className={`text-sm font-semibold leading-snug break-words ${
                   task.completed
                     ? "line-through text-[var(--text-tertiary)]"
                     : "text-[var(--text-primary)]"
@@ -729,7 +731,7 @@ function TaskCard({
         </div>
 
         {!task.completed && (
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center justify-end gap-1.5 self-end sm:self-auto shrink-0">
             <button
               type="button"
               onClick={onPostpone}

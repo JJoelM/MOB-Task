@@ -1000,7 +1000,7 @@ export function EvolutionStatsSection() {
               setSelectedExerciseId(e.target.value);
               setInspectedIdx(null);
             }}
-            className="min-h-10 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-sm font-semibold text-[var(--text-primary)] cursor-pointer"
+            className="min-h-10 min-w-0 w-full sm:w-auto max-w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-1.5 text-sm font-semibold text-[var(--text-primary)] cursor-pointer"
           >
             {state.gymExercises.map((ex) => {
               const count = state.gymSets.filter(

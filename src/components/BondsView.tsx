@@ -670,20 +670,20 @@ export function BondsView() {
         </div>
 
         {/* Quick Invite Friend to Crew */}
-        <form onSubmit={handleAddFriend} className="flex gap-2">
+        <form onSubmit={handleAddFriend} className="flex flex-wrap sm:flex-nowrap gap-2">
           <input
             type="text"
             value={friendName}
             onChange={(e) => setFriendName(e.target.value)}
             placeholder="Sumar amigo a la Crew (ej. Valen)..."
-            className="flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs text-[var(--text-primary)]"
+            className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs text-[var(--text-primary)]"
           />
           <button
             type="submit"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-action)] px-3.5 py-2 text-xs font-semibold cursor-pointer"
+            className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-action)] px-3.5 py-2 text-xs font-semibold cursor-pointer"
           >
-            <UserPlus className="w-3.5 h-3.5 text-[var(--accent-action)]" />
-            Invitar
+            <UserPlus className="w-3.5 h-3.5 text-[var(--accent-action)] shrink-0" />
+            <span>Invitar</span>
           </button>
         </form>
       </section>

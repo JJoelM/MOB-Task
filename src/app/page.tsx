@@ -42,6 +42,7 @@ function MobWorkspace() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.16, ease: "easeOut" }}
+            className="min-w-0 w-full max-w-full"
           >
             {activeNav === "today" && (
               <TodayView
