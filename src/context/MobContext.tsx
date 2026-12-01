@@ -11,6 +11,7 @@ import React, {
 } from "react";
 import {
   ActiveMissionSession,
+  AdaptiveNutritionTargets,
   AttributeKey,
   BodyMeasurementSnapshot,
   DuoOperationState,
@@ -19,11 +20,15 @@ import {
   GymMuscleGroup,
   GymSetEntry,
   Habit,
+  MealSlot,
   MedalTier,
   MissionPassedStamp,
   MobEmotionId,
   MobHundredMoment,
   MobState,
+  NutritionGoalIntent,
+  NutritionLogEntry,
+  NutritionQuickCombo,
   ProgressSubTab,
   TaskItem,
   TimeOfDay,
@@ -42,6 +47,16 @@ import {
   isNewPersonalRecord,
   MORPHOLOGICAL_PROFILES,
 } from "@/lib/fitness-domain";
+import {
+  calculateAdaptiveNutritionTargets,
+  DEFAULT_NUTRITION_COMBOS,
+  evaluateDailyNutritionMedal,
+  MEAL_SLOT_META,
+  NUTRITION_INTENT_META,
+  scaleFoodMacros,
+  summarizeDailyNutrition,
+  USDA_SPANISH_BASE_FOODS,
+} from "@/lib/nutrition-domain";
 import {
   advanceMobCharge,
   createDuoOperationFromTemplate,
@@ -195,6 +210,300 @@ function buildSeedDuoOperation(): DuoOperationState {
   };
 }
 
+const MEDAL_RANK: Record<MedalTier, number> = {
+  bronze: 1,
+  silver: 2,
+  gold: 3,
+};
+
+function getLatestBodySnapshot(
+  snapshots: BodyMeasurementSnapshot[]
+): BodyMeasurementSnapshot | undefined {
+  if (!Array.isArray(snapshots) || snapshots.length === 0) return undefined;
+  return [...snapshots].sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+}
+
+function didTrainOnDate(
+  draft: Pick<MobState, "gymSets" | "habitLogs" | "habits">,
+  dateKey: string
+): boolean {
+  return (
+    draft.gymSets.some((s) => s.date === dateKey) ||
+    draft.habitLogs.some(
+      (l) =>
+        l.date === dateKey &&
+        Boolean(
+          draft.habits.find(
+            (h) =>
+              h.id === l.habitId &&
+              (h.primaryAttribute === "fuerza" ||
+                h.primaryAttribute === "energia")
+          )
+        )
+    )
+  );
+}
+
+function createSeedNutritionItem(params: {
+  id: string;
+  offsetDays: number;
+  mealSlot: MealSlot;
+  foodId: string;
+  grams: number;
+  portionLabel: string;
+  hourIso: string;
+}): NutritionLogEntry {
+  const date = getLocalDateKey(params.offsetDays);
+  const food =
+    USDA_SPANISH_BASE_FOODS.find((f) => f.id === params.foodId) ??
+    USDA_SPANISH_BASE_FOODS[0];
+  const scaled = scaleFoodMacros(food, params.grams);
+  return {
+    id: params.id,
+    date,
+    mealSlot: params.mealSlot,
+    foodName: food.name,
+    source: "usda_base",
+    grams: params.grams,
+    portionLabel: params.portionLabel,
+    ...scaled,
+    timestamp: `${date}T${params.hourIso}:00.000Z`,
+  };
+}
+
+function buildSeedNutritionLogs(): NutritionLogEntry[] {
+  const today = getLocalDateKey(0);
+  return [
+    // -14 days
+    createSeedNutritionItem({
+      id: "seed-nut-1",
+      offsetDays: -14,
+      mealSlot: "breakfast",
+      foodId: "usda-whole-egg",
+      grams: 150,
+      portionLabel: "3 unidades",
+      hourIso: "08:30",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-2",
+      offsetDays: -14,
+      mealSlot: "lunch",
+      foodId: "usda-chicken-breast",
+      grams: 200,
+      portionLabel: "1 plato / porción",
+      hourIso: "13:15",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-3",
+      offsetDays: -14,
+      mealSlot: "lunch",
+      foodId: "usda-white-rice",
+      grams: 200,
+      portionLabel: "1 plato / porción",
+      hourIso: "13:16",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-4",
+      offsetDays: -14,
+      mealSlot: "dinner",
+      foodId: "usda-tuna-water",
+      grams: 120,
+      portionLabel: "1 lata escurrida",
+      hourIso: "20:45",
+    }),
+    // -7 days
+    createSeedNutritionItem({
+      id: "seed-nut-5",
+      offsetDays: -7,
+      mealSlot: "breakfast",
+      foodId: "usda-greek-yogurt",
+      grams: 180,
+      portionLabel: "1 pote",
+      hourIso: "08:20",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-6",
+      offsetDays: -7,
+      mealSlot: "breakfast",
+      foodId: "usda-rolled-oats",
+      grams: 50,
+      portionLabel: "1/2 taza colmada",
+      hourIso: "08:21",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-7",
+      offsetDays: -7,
+      mealSlot: "lunch",
+      foodId: "usda-lean-beef",
+      grams: 200,
+      portionLabel: "1 plato / porción",
+      hourIso: "13:30",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-8",
+      offsetDays: -7,
+      mealSlot: "dinner",
+      foodId: "usda-chicken-breast",
+      grams: 180,
+      portionLabel: "1 filete mediano",
+      hourIso: "21:00",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-9",
+      offsetDays: -7,
+      mealSlot: "dinner",
+      foodId: "usda-sweet-potato",
+      grams: 220,
+      portionLabel: "1 plato / porción",
+      hourIso: "21:01",
+    }),
+    // -3 days
+    createSeedNutritionItem({
+      id: "seed-nut-10",
+      offsetDays: -3,
+      mealSlot: "breakfast",
+      foodId: "usda-whole-egg",
+      grams: 100,
+      portionLabel: "2 unidades",
+      hourIso: "08:40",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-11",
+      offsetDays: -3,
+      mealSlot: "breakfast",
+      foodId: "usda-whole-wheat-bread",
+      grams: 60,
+      portionLabel: "2 rebanadas (tostadas)",
+      hourIso: "08:41",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-12",
+      offsetDays: -3,
+      mealSlot: "lunch",
+      foodId: "usda-salmon",
+      grams: 180,
+      portionLabel: "1 plato / porción",
+      hourIso: "13:20",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-13",
+      offsetDays: -3,
+      mealSlot: "lunch",
+      foodId: "usda-brown-rice",
+      grams: 210,
+      portionLabel: "1 plato / porción",
+      hourIso: "13:21",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-14",
+      offsetDays: -3,
+      mealSlot: "snack",
+      foodId: "usda-whey-protein",
+      grams: 30,
+      portionLabel: "1 scoop",
+      hourIso: "17:30",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-15",
+      offsetDays: -3,
+      mealSlot: "dinner",
+      foodId: "usda-white-fish",
+      grams: 200,
+      portionLabel: "1 plato / porción",
+      hourIso: "21:10",
+    }),
+    // -1 day
+    createSeedNutritionItem({
+      id: "seed-nut-16",
+      offsetDays: -1,
+      mealSlot: "breakfast",
+      foodId: "usda-greek-yogurt",
+      grams: 180,
+      portionLabel: "1 pote",
+      hourIso: "08:15",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-17",
+      offsetDays: -1,
+      mealSlot: "breakfast",
+      foodId: "usda-banana",
+      grams: 118,
+      portionLabel: "1 unidad mediana",
+      hourIso: "08:16",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-18",
+      offsetDays: -1,
+      mealSlot: "lunch",
+      foodId: "usda-chicken-breast",
+      grams: 200,
+      portionLabel: "1 plato / porción",
+      hourIso: "13:10",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-19",
+      offsetDays: -1,
+      mealSlot: "lunch",
+      foodId: "usda-cooked-pasta",
+      grams: 220,
+      portionLabel: "1 plato / porción",
+      hourIso: "13:11",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-20",
+      offsetDays: -1,
+      mealSlot: "dinner",
+      foodId: "usda-lean-beef",
+      grams: 160,
+      portionLabel: "1 bife mediano",
+      hourIso: "20:50",
+    }),
+    createSeedNutritionItem({
+      id: "seed-nut-21",
+      offsetDays: -1,
+      mealSlot: "dinner",
+      foodId: "usda-avocado",
+      grams: 75,
+      portionLabel: "1/2 unidad",
+      hourIso: "20:51",
+    }),
+    // Today: 1 breakfast entry so Today & Nutrition views show immediate live data
+    {
+      id: "seed-nut-today-1",
+      date: today,
+      mealSlot: "breakfast",
+      foodName: "Huevos revueltos + tostada integral",
+      source: "usda_base",
+      grams: 165,
+      portionLabel: "Desayuno base",
+      kcal: 347,
+      proteinG: 20.4,
+      carbsG: 25.9,
+      fatG: 17.6,
+      timestamp: `${today}T08:30:00.000Z`,
+    },
+  ];
+}
+
+function buildSeedWaterByDate(): Record<string, number> {
+  return {
+    [getLocalDateKey(-14)]: 2350,
+    [getLocalDateKey(-7)]: 2750,
+    [getLocalDateKey(-3)]: 2600,
+    [getLocalDateKey(-1)]: 2800,
+    [getLocalDateKey(0)]: 1000,
+  };
+}
+
+function buildSeedNutritionMedals(): Record<string, MedalTier> {
+  return {
+    [getLocalDateKey(-14)]: "bronze",
+    [getLocalDateKey(-7)]: "silver",
+    [getLocalDateKey(-3)]: "silver",
+    [getLocalDateKey(-1)]: "silver",
+  };
+}
+
 function buildInitialState(): MobState {
   const today = getLocalDateKey(0);
   const tomorrow = getLocalDateKey(1);
@@ -319,6 +628,12 @@ function buildInitialState(): MobState {
     bodySnapshots: buildSeedBodySnapshots(),
     gymExercises: DEFAULT_GYM_EXERCISES,
     gymSets: buildSeedGymSets(),
+    nutritionIntent: "recomp",
+    nutritionLogs: buildSeedNutritionLogs(),
+    nutritionCombos: DEFAULT_NUTRITION_COMBOS,
+    waterByDate: buildSeedWaterByDate(),
+    nutritionMedalByDate: buildSeedNutritionMedals(),
+    waterGoalAwardedDates: [getLocalDateKey(-7), getLocalDateKey(-1)],
   };
 }
 
@@ -394,6 +709,20 @@ interface MobContextValue {
     dateKey?: string
   ) => GymSetEntry;
   deleteGymSet: (id: string) => void;
+  nutritionTargets: AdaptiveNutritionTargets;
+  setNutritionIntent: (intent: NutritionGoalIntent) => void;
+  logNutritionEntry: (
+    entry: Omit<NutritionLogEntry, "id" | "timestamp">
+  ) => void;
+  logNutritionCombo: (
+    comboId: string,
+    mealSlotOverride?: MealSlot,
+    dateKey?: string
+  ) => void;
+  deleteNutritionEntry: (id: string) => void;
+  saveNutritionCombo: (combo: Omit<NutritionQuickCombo, "id">) => void;
+  deleteNutritionCombo: (id: string) => void;
+  addWaterMl: (deltaMl: number, dateKey?: string) => void;
   toggleSound: () => void;
   dismissToast: (id: string) => void;
 }
@@ -518,6 +847,25 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
           gymSets: Array.isArray(parsed.gymSets)
             ? parsed.gymSets
             : prev.gymSets,
+          nutritionIntent: parsed.nutritionIntent ?? "recomp",
+          nutritionLogs: Array.isArray(parsed.nutritionLogs)
+            ? parsed.nutritionLogs
+            : prev.nutritionLogs,
+          nutritionCombos: Array.isArray(parsed.nutritionCombos)
+            ? parsed.nutritionCombos
+            : prev.nutritionCombos,
+          waterByDate:
+            parsed.waterByDate && typeof parsed.waterByDate === "object"
+              ? parsed.waterByDate
+              : prev.waterByDate,
+          nutritionMedalByDate:
+            parsed.nutritionMedalByDate &&
+            typeof parsed.nutritionMedalByDate === "object"
+              ? parsed.nutritionMedalByDate
+              : {},
+          waterGoalAwardedDates: Array.isArray(parsed.waterGoalAwardedDates)
+            ? parsed.waterGoalAwardedDates
+            : [],
           duo: {
             ...prev.duo,
             ...(parsed.duo ?? {}),
@@ -659,6 +1007,9 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
       }
       if (draft.bodySnapshots.length >= 4 || extraFlags?.bodyCheckin) {
         grant("ach-body-checkin");
+      }
+      if (Object.values(draft.nutritionMedalByDate ?? {}).includes("gold")) {
+        grant("ach-nutrition-gold");
       }
       if (
         draft.mobHundredMoments.length >= 2 ||
@@ -1956,6 +2307,330 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
     }));
   }, []);
 
+  const nutritionTargets = useMemo<AdaptiveNutritionTargets>(
+    () =>
+      calculateAdaptiveNutritionTargets({
+        latestSnapshot: getLatestBodySnapshot(state.bodySnapshots),
+        intent: state.nutritionIntent,
+        trainedToday: didTrainOnDate(state, todayKey),
+      }),
+    [
+      state.bodySnapshots,
+      state.nutritionIntent,
+      state.gymSets,
+      state.habitLogs,
+      state.habits,
+      todayKey,
+    ]
+  );
+
+  const setNutritionIntent = useCallback(
+    (intent: NutritionGoalIntent) => {
+      soundEngine.playTap();
+      setState((prev) => ({
+        ...prev,
+        nutritionIntent: intent,
+      }));
+      pushToast(
+        `Objetivo nutricional: ${NUTRITION_INTENT_META[intent].label}`,
+        NUTRITION_INTENT_META[intent].summary,
+        "sage"
+      );
+    },
+    [pushToast]
+  );
+
+  const commitNutritionEntries = useCallback(
+    (
+      prev: MobState,
+      createdEntries: NutritionLogEntry[],
+      targetDate: string,
+      actionLabel: string
+    ): MobState => {
+      if (createdEntries.length === 0) return prev;
+
+      const nextLogs = [...prev.nutritionLogs, ...createdEntries];
+      const targetsForDate = calculateAdaptiveNutritionTargets({
+        latestSnapshot: getLatestBodySnapshot(prev.bodySnapshots),
+        intent: prev.nutritionIntent,
+        trainedToday: didTrainOnDate(prev, targetDate),
+      });
+      const summary = summarizeDailyNutrition(nextLogs, targetDate);
+      const nextMedal = evaluateDailyNutritionMedal({
+        kcal: summary.kcal,
+        proteinG: summary.proteinG,
+        entryCount: summary.logsForDay.length,
+        targets: targetsForDate,
+      });
+
+      const prevMedal = prev.nutritionMedalByDate[targetDate];
+      const prevRank = prevMedal ? MEDAL_RANK[prevMedal] : 0;
+      const nextRank = nextMedal ? MEDAL_RANK[nextMedal] : 0;
+
+      if (nextMedal && nextRank > prevRank) {
+        const tierXp: Record<MedalTier, number> = {
+          bronze: 8,
+          silver: 14,
+          gold: 22,
+        };
+        const tierCharge: Record<MedalTier, number> = {
+          bronze: 4,
+          silver: 6,
+          gold: 9,
+        };
+
+        const xpDelta = Math.max(
+          2,
+          tierXp[nextMedal] - (prevMedal ? tierXp[prevMedal] : 0)
+        );
+        const chargeDelta = Math.max(
+          1,
+          tierCharge[nextMedal] - (prevMedal ? tierCharge[prevMedal] : 0)
+        );
+        const momentumGain = prevMedal
+          ? 2
+          : nextMedal === "gold"
+          ? 5
+          : nextMedal === "silver"
+          ? 4
+          : 3;
+
+        const nextXp = {
+          ...prev.attributeXp,
+          energia: prev.attributeXp.energia + xpDelta,
+        };
+
+        const medalLabel =
+          nextMedal === "gold"
+            ? "Oro"
+            : nextMedal === "silver"
+            ? "Plata"
+            : "Bronce";
+
+        setTimeout(() => {
+          soundEngine.playMedal(nextMedal);
+          pushToast(
+            `Nutrición nivel ${medalLabel}`,
+            `${summary.proteinG} g proteína · ${summary.kcal} kcal acumuladas`,
+            nextMedal === "gold" ? "gold" : "sage"
+          );
+        }, 0);
+
+        const baseDraft: MobState = {
+          ...prev,
+          momentum: Math.min(100, prev.momentum + momentumGain),
+          attributeXp: nextXp,
+          nutritionLogs: nextLogs,
+          nutritionMedalByDate: {
+            ...prev.nutritionMedalByDate,
+            [targetDate]: nextMedal,
+          },
+        };
+
+        const { updatedDraft, reachedHundred } = applyMobChargeAndEffects(
+          baseDraft,
+          {
+            delta: chargeDelta,
+            emotionSource: "determinacion",
+            triggerAction: `Nutrición ${medalLabel}: ${actionLabel}`,
+          }
+        );
+
+        return checkAndUnlockAchievements(updatedDraft, {
+          mobHundredDetonation: reachedHundred,
+        });
+      }
+
+      setTimeout(() => {
+        soundEngine.playTap();
+      }, 0);
+
+      return checkAndUnlockAchievements({
+        ...prev,
+        nutritionLogs: nextLogs,
+      });
+    },
+    [applyMobChargeAndEffects, checkAndUnlockAchievements, pushToast]
+  );
+
+  const logNutritionEntry = useCallback(
+    (entry: Omit<NutritionLogEntry, "id" | "timestamp">) => {
+      const cleanDate = entry.date || todayKey;
+      const created: NutritionLogEntry = {
+        ...entry,
+        date: cleanDate,
+        grams: Math.max(1, Math.round(Number(entry.grams) || 0)),
+        kcal: Math.max(0, Math.round(Number(entry.kcal) || 0)),
+        proteinG: Math.max(0, Number((Number(entry.proteinG) || 0).toFixed(1))),
+        carbsG: Math.max(0, Number((Number(entry.carbsG) || 0).toFixed(1))),
+        fatG: Math.max(0, Number((Number(entry.fatG) || 0).toFixed(1))),
+        id: `nut-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toISOString(),
+      };
+
+      setState((prev) =>
+        commitNutritionEntries(prev, [created], cleanDate, created.foodName)
+      );
+    },
+    [todayKey, commitNutritionEntries]
+  );
+
+  const logNutritionCombo = useCallback(
+    (comboId: string, mealSlotOverride?: MealSlot, dateKey = todayKey) => {
+      setState((prev) => {
+        const combo = prev.nutritionCombos.find((c) => c.id === comboId);
+        if (!combo || combo.items.length === 0) return prev;
+
+        const slot = mealSlotOverride ?? combo.mealSlot;
+        const nowTs = Date.now();
+        const entries: NutritionLogEntry[] = combo.items.map((item, idx) => ({
+          id: `nut-combo-${nowTs}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+          date: dateKey,
+          mealSlot: slot,
+          foodName: item.foodName,
+          source: "custom",
+          grams: item.grams,
+          portionLabel: item.portionLabel,
+          kcal: item.kcal,
+          proteinG: item.proteinG,
+          carbsG: item.carbsG,
+          fatG: item.fatG,
+          timestamp: new Date(nowTs + idx).toISOString(),
+        }));
+
+        const nextState = commitNutritionEntries(
+          prev,
+          entries,
+          dateKey,
+          combo.title
+        );
+
+        setTimeout(() => {
+          pushToast(
+            `Combo registrado en ${MEAL_SLOT_META[slot].label}`,
+            combo.title,
+            "sage"
+          );
+        }, 20);
+
+        return nextState;
+      });
+    },
+    [todayKey, commitNutritionEntries, pushToast]
+  );
+
+  const deleteNutritionEntry = useCallback((id: string) => {
+    soundEngine.playTap();
+    setState((prev) => ({
+      ...prev,
+      nutritionLogs: prev.nutritionLogs.filter((entry) => entry.id !== id),
+    }));
+  }, []);
+
+  const saveNutritionCombo = useCallback(
+    (comboInput: Omit<NutritionQuickCombo, "id">) => {
+      const cleanTitle = comboInput.title.trim();
+      if (!cleanTitle || comboInput.items.length === 0) return;
+      soundEngine.playTap();
+      const created: NutritionQuickCombo = {
+        ...comboInput,
+        title: cleanTitle,
+        id: `combo-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      };
+      setState((prev) => ({
+        ...prev,
+        nutritionCombos: [created, ...prev.nutritionCombos],
+      }));
+      pushToast(
+        "Combo rápido guardado",
+        `"${created.title}" ya está disponible a 1 toque.`,
+        "sage"
+      );
+    },
+    [pushToast]
+  );
+
+  const deleteNutritionCombo = useCallback((id: string) => {
+    soundEngine.playTap();
+    setState((prev) => ({
+      ...prev,
+      nutritionCombos: prev.nutritionCombos.filter((c) => c.id !== id),
+    }));
+  }, []);
+
+  const addWaterMl = useCallback(
+    (deltaMl: number, dateKey = todayKey) => {
+      const numericDelta = Math.round(Number(deltaMl) || 0);
+      if (numericDelta === 0) return;
+
+      setState((prev) => {
+        const currentMl = prev.waterByDate[dateKey] ?? 0;
+        const nextMl = Math.max(0, currentMl + numericDelta);
+        const nextWaterByDate = {
+          ...prev.waterByDate,
+          [dateKey]: nextMl,
+        };
+
+        const targetsForDate = calculateAdaptiveNutritionTargets({
+          latestSnapshot: getLatestBodySnapshot(prev.bodySnapshots),
+          intent: prev.nutritionIntent,
+          trainedToday: didTrainOnDate(prev, dateKey),
+        });
+
+        const crossedGoalFirstTime =
+          numericDelta > 0 &&
+          nextMl >= targetsForDate.waterTargetMl &&
+          !prev.waterGoalAwardedDates.includes(dateKey);
+
+        if (!crossedGoalFirstTime) {
+          setTimeout(() => {
+            soundEngine.playTap();
+          }, 0);
+          return {
+            ...prev,
+            waterByDate: nextWaterByDate,
+          };
+        }
+
+        setTimeout(() => {
+          soundEngine.playMedal("silver");
+          pushToast(
+            "¡Hidratación del día alcanzada!",
+            `${nextMl} ml registrados · +8 XP Energía y +3% MOB`,
+            "sage"
+          );
+        }, 0);
+
+        const nextXp = {
+          ...prev.attributeXp,
+          energia: prev.attributeXp.energia + 8,
+        };
+
+        const baseDraft: MobState = {
+          ...prev,
+          momentum: Math.min(100, prev.momentum + 2),
+          attributeXp: nextXp,
+          waterByDate: nextWaterByDate,
+          waterGoalAwardedDates: [...prev.waterGoalAwardedDates, dateKey],
+        };
+
+        const { updatedDraft, reachedHundred } = applyMobChargeAndEffects(
+          baseDraft,
+          {
+            delta: 3,
+            emotionSource: "determinacion",
+            triggerAction: "Meta diaria de hidratación cumplida",
+          }
+        );
+
+        return checkAndUnlockAchievements(updatedDraft, {
+          mobHundredDetonation: reachedHundred,
+        });
+      });
+    },
+    [todayKey, applyMobChargeAndEffects, checkAndUnlockAchievements, pushToast]
+  );
+
   const toggleSound = useCallback(() => {
     setState((prev) => {
       const next = !prev.soundEnabled;
@@ -2030,6 +2705,14 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
       addGymExercise,
       logGymSet,
       deleteGymSet,
+      nutritionTargets,
+      setNutritionIntent,
+      logNutritionEntry,
+      logNutritionCombo,
+      deleteNutritionEntry,
+      saveNutritionCombo,
+      deleteNutritionCombo,
+      addWaterMl,
       toggleSound,
       dismissToast,
     }),
@@ -2077,6 +2760,14 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
       addGymExercise,
       logGymSet,
       deleteGymSet,
+      nutritionTargets,
+      setNutritionIntent,
+      logNutritionEntry,
+      logNutritionCombo,
+      deleteNutritionEntry,
+      saveNutritionCombo,
+      deleteNutritionCombo,
+      addWaterMl,
       toggleSound,
       dismissToast,
     ]

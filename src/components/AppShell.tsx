@@ -12,10 +12,12 @@ import {
   Settings2,
   ShieldCheck,
   Users,
+  Utensils,
   X,
 } from "lucide-react";
 import { NavSection } from "@/types/mob";
 import { useMob } from "@/context/MobContext";
+import { summarizeDailyNutrition } from "@/lib/nutrition-domain";
 import { ATTRIBUTE_META } from "@/lib/templates";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { MobKineticOverlays } from "@/components/MobKineticOverlays";
@@ -24,6 +26,7 @@ import { soundEngine } from "@/lib/sound";
 const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: "today", label: "Hoy", icon: CheckCircle2 },
   { id: "plan", label: "Planificar", icon: CalendarRange },
+  { id: "nutrition", label: "Nutrición", icon: Utensils },
   { id: "progress", label: "Progreso", icon: Activity },
   { id: "bonds", label: "Vínculos", icon: Users },
 ];
@@ -66,6 +69,8 @@ export function AppShell({
     totalTodayItems === 0
       ? 0
       : Math.round(((todayHabitLogsCount + todayTasksDone) / totalTodayItems) * 100);
+  const todayNutrition = summarizeDailyNutrition(state.nutritionLogs, todayKey);
+  const todayNutritionMedal = state.nutritionMedalByDate[todayKey];
 
   return (
     <div className="min-h-dvh flex flex-col lg:flex-row bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -157,6 +162,26 @@ export function AppShell({
                     }`}
                   />
                   <span>{item.label}</span>
+                  {item.id === "nutrition" &&
+                    (todayNutritionMedal || todayNutrition.proteinG > 0) && (
+                      <span
+                        className="ml-auto text-[11px] tabular-nums px-1.5 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] font-semibold"
+                        style={
+                          todayNutritionMedal
+                            ? {
+                                color:
+                                  todayNutritionMedal === "gold"
+                                    ? "var(--medal-gold)"
+                                    : todayNutritionMedal === "silver"
+                                    ? "var(--medal-silver)"
+                                    : "var(--medal-bronze)",
+                              }
+                            : undefined
+                        }
+                      >
+                        {Math.round(todayNutrition.proteinG)}g
+                      </span>
+                    )}
                   {item.id === "bonds" && state.duo.connected && (
                     <span className="ml-auto text-[11px] tabular-nums px-1.5 py-0.5 rounded-md bg-[var(--accent-sage-soft)] text-[var(--accent-sage)] font-semibold">
                       {state.duo.partnerTodayPct}%
@@ -403,12 +428,12 @@ export function AppShell({
         )}
       </div>
 
-      {/* Mobile Bottom Tab Bar (<11% dvh, thumb-reachable) */}
+      {/* Mobile Bottom Tab Bar (<11% dvh, thumb-reachable, 5 compact columns) */}
       <nav
         aria-label="Navegación móvil"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-20 border-t border-[var(--border-subtle)] bg-[var(--bg-card)]/95 backdrop-blur-md px-2 py-1.5"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-20 border-t border-[var(--border-subtle)] bg-[var(--bg-card)]/95 backdrop-blur-md px-1.5 sm:px-2 py-1.5"
       >
-        <div className="grid grid-cols-4 gap-1 max-w-md mx-auto">
+        <div className="grid grid-cols-5 gap-0.5 sm:gap-1 max-w-lg mx-auto">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeNav === item.id;
@@ -421,7 +446,7 @@ export function AppShell({
                   soundEngine.playTap();
                   onSelectNav(item.id);
                 }}
-                className={`relative flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-medium transition-colors cursor-pointer ${
+                className={`min-w-0 relative flex flex-col items-center justify-center px-1 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-medium transition-colors cursor-pointer ${
                   isActive
                     ? "text-[var(--accent-action)] font-semibold"
                     : "text-[var(--text-secondary)]"
@@ -430,12 +455,12 @@ export function AppShell({
                 {isActive && (
                   <motion.span
                     layoutId="mobile-nav-pill"
-                    className="absolute inset-x-3 top-0.5 h-0.5 rounded-full bg-[var(--accent-action)]"
+                    className="absolute inset-x-2.5 top-0.5 h-0.5 rounded-full bg-[var(--accent-action)]"
                     transition={{ type: "spring", stiffness: 460, damping: 34 }}
                   />
                 )}
-                <Icon className="w-4 h-4 mb-0.5" />
-                <span>{item.label}</span>
+                <Icon className="w-4 h-4 mb-0.5 shrink-0" aria-hidden="true" />
+                <span className="truncate max-w-full leading-tight">{item.label}</span>
               </button>
             );
           })}

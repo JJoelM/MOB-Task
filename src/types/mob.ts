@@ -6,7 +6,84 @@ export type TimeOfDay = "morning" | "afternoon" | "evening" | "anytime";
 
 export type MedalTier = "bronze" | "silver" | "gold";
 
-export type NavSection = "today" | "plan" | "progress" | "bonds";
+export type NavSection = "today" | "plan" | "nutrition" | "progress" | "bonds";
+
+export type NutritionGoalIntent = "recomp" | "cut" | "bulk";
+
+export type MealSlot = "breakfast" | "lunch" | "snack" | "dinner";
+
+export interface NutritionPortionPreset {
+  label: string;
+  grams: number;
+}
+
+export type NutritionFoodSource =
+  | "usda_base"
+  | "open_food_facts"
+  | "usda_api"
+  | "custom";
+
+export interface FoodCatalogItem {
+  id: string;
+  source: NutritionFoodSource;
+  externalId?: string;
+  barcode?: string;
+  name: string;
+  brand?: string;
+  kcalPer100g: number;
+  proteinPer100g: number;
+  carbsPer100g: number;
+  fatPer100g: number;
+  fiberPer100g?: number;
+  nutriScore?: "a" | "b" | "c" | "d" | "e";
+  portions: NutritionPortionPreset[];
+}
+
+export interface NutritionLogEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  mealSlot: MealSlot;
+  foodName: string;
+  brand?: string;
+  source: NutritionFoodSource;
+  grams: number;
+  portionLabel: string;
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  timestamp: string;
+}
+
+export interface NutritionQuickCombo {
+  id: string;
+  title: string;
+  mealSlot: MealSlot;
+  items: Array<{
+    foodName: string;
+    grams: number;
+    portionLabel: string;
+    kcal: number;
+    proteinG: number;
+    carbsG: number;
+    fatG: number;
+  }>;
+}
+
+export interface AdaptiveNutritionTargets {
+  intent: NutritionGoalIntent;
+  leanBodyMassKg?: number;
+  referenceWeightKg: number;
+  trainedToday: boolean;
+  trainingBonusKcal: number;
+  kcalTarget: number;
+  kcalMin: number; // -10%
+  kcalMax: number; // +10%
+  proteinTargetG: number;
+  carbsGuideG: number;
+  fatGuideG: number;
+  waterTargetMl: number;
+}
 
 export type ProgressSubTab = "hud" | "gym" | "body" | "stats";
 
@@ -268,6 +345,12 @@ export interface MobState {
   bodySnapshots: BodyMeasurementSnapshot[];
   gymExercises: GymExercise[];
   gymSets: GymSetEntry[];
+  nutritionIntent: NutritionGoalIntent;
+  nutritionLogs: NutritionLogEntry[];
+  nutritionCombos: NutritionQuickCombo[];
+  waterByDate: Record<string, number>; // YYYY-MM-DD -> ml
+  nutritionMedalByDate: Record<string, MedalTier>;
+  waterGoalAwardedDates: string[];
 }
 
 /* ============================================================================

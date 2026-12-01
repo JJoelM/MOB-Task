@@ -230,6 +230,13 @@ export const ACHIEVEMENTS_CATALOG: Achievement[] = [
     category: "body",
   },
   {
+    id: "ach-nutrition-gold",
+    title: "Combustible Limpio",
+    description: "Alcanzaste medalla de Oro en nutrición diaria cumpliendo proteína y energía con margen flexible.",
+    tier: "gold",
+    category: "body",
+  },
+  {
     id: "ach-mob-100",
     title: "Descarga al 100%",
     description: "Acumulaste esfuerzo constante hasta detonar el 100% de tu medidor MOB.",

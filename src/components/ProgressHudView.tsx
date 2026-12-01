@@ -507,17 +507,16 @@ export function ProgressHudView() {
                 </div>
               </section>
 
-              {/* Collapsible Secondary Disclosure for Next Phase Nutrition & Health Connect */}
+              {/* Collapsible Secondary Disclosure for Active Science Modules & Health Connect */}
               <details className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 text-xs text-[var(--text-secondary)]">
                 <summary className="font-semibold text-[var(--text-primary)] cursor-pointer flex items-center gap-2">
                   <HeartPulse className="w-4 h-4 text-[var(--accent-action)]" />
-                  Siguiente etapa preparada: Nutrición Científica y Google Health Connect
+                  Siguiente etapa preparada: Sincronización nativa con Google Health Connect
                 </summary>
                 <p className="mt-2 leading-relaxed">
-                  Con Fuerza (Epley 1RM), Antropometría US Navy y Tablas de Evolución ya activos en las pestañas superiores, MOB mantiene listos los adaptadores para{" "}
-                  <strong>USDA FoodData Central</strong> +{" "}
-                  <strong>Open Food Facts</strong> y la sincronización de pasos/actividad con{" "}
-                  <strong>Google Health Connect</strong> vía Capacitor en Android.
+                  Con Fuerza (Epley 1RM), <strong>Antropometría US Navy</strong>,{" "}
+                  <strong>Nutrición Científica (USDA + Open Food Facts)</strong> y Tablas de Evolución ya activas en MOB, la base PWA/Capacitor queda lista para enlazar pasos, sueño y actividad con{" "}
+                  <strong>Google Health Connect</strong> en Android.
                 </p>
               </details>
             </div>

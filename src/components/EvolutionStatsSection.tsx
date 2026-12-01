@@ -5,12 +5,14 @@ import {
   Activity,
   Award,
   Download,
+  Droplets,
   Dumbbell,
   Lock,
   Ruler,
   Sparkles,
   TrendingDown,
   TrendingUp,
+  Utensils,
 } from "lucide-react";
 import { useMob } from "@/context/MobContext";
 import {
@@ -19,12 +21,46 @@ import {
   filterByDayWindow,
   MORPHOLOGICAL_PROFILES,
 } from "@/lib/fitness-domain";
+import { evaluateDailyNutritionMedal } from "@/lib/nutrition-domain";
 import { formatHumanDate } from "@/lib/templates";
-import { BodyMeasurementSnapshot } from "@/types/mob";
+import { BodyMeasurementSnapshot, MealSlot, MedalTier } from "@/types/mob";
 
-type EvolutionArea = "habits" | "gym" | "body";
+type EvolutionArea = "habits" | "gym" | "body" | "nutrition";
 type DayWindowOption = 28 | 90 | "all";
 type BodyMetricKey = "waist" | "weight" | "bodyFat" | "shoulders" | "biceps";
+type NutritionMetricKey = "protein" | "kcal" | "water";
+
+interface NutritionMetricMeta {
+  key: NutritionMetricKey;
+  label: string;
+  unit: string;
+  decimals: number;
+  strokeVar: string;
+}
+
+const NUTRITION_METRICS: NutritionMetricMeta[] = [
+  {
+    key: "protein",
+    label: "Proteína diaria (g)",
+    unit: "g",
+    decimals: 1,
+    strokeVar: "var(--accent-sage)",
+  },
+  {
+    key: "kcal",
+    label: "Energía diaria (kcal)",
+    unit: "kcal",
+    decimals: 0,
+    strokeVar: "var(--accent-action)",
+  },
+  {
+    key: "water",
+    label: "Hidratación (ml)",
+    unit: "ml",
+    decimals: 0,
+    strokeVar: "var(--accent-focus)",
+  },
+];
 
 interface BodyMetricMeta {
   key: BodyMetricKey;
@@ -101,6 +137,19 @@ interface NormalizedPoint {
   isPositiveDelta: boolean;
   detailText: string;
   badgeText?: string;
+  badgeTone?: "gold" | "silver" | "bronze" | "sage";
+}
+
+interface DailyNutritionSummary {
+  date: string;
+  kcal: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  entryCount: number;
+  mealSlotsCount: number;
+  medal?: MedalTier;
+  waterMl: number;
 }
 
 interface DailyHabitSummary {
@@ -149,7 +198,7 @@ function buildMonotoneSmoothPath(points: Array<{ x: number; y: number }>): strin
 }
 
 export function EvolutionStatsSection() {
-  const { state, todayKey, setRequestedProgressTab } = useMob();
+  const { state, todayKey, nutritionTargets, setRequestedProgressTab } = useMob();
 
   const defaultExerciseId = useMemo(() => {
     const benchHasSets = state.gymSets.some((s) => s.exerciseId === "ex-bench");
@@ -173,6 +222,8 @@ export function EvolutionStatsSection() {
     useState<string>(defaultExerciseId);
   const [selectedBodyMetric, setSelectedBodyMetric] =
     useState<BodyMetricKey>("waist");
+  const [selectedNutritionMetric, setSelectedNutritionMetric] =
+    useState<NutritionMetricKey>("protein");
   const [inspectedIdx, setInspectedIdx] = useState<number | null>(null);
 
   const captionId = useId();
@@ -190,6 +241,13 @@ export function EvolutionStatsSection() {
     () =>
       BODY_METRICS.find((m) => m.key === selectedBodyMetric) ?? BODY_METRICS[0],
     [selectedBodyMetric]
+  );
+
+  const activeNutritionMeta = useMemo(
+    () =>
+      NUTRITION_METRICS.find((m) => m.key === selectedNutritionMetric) ??
+      NUTRITION_METRICS[0],
+    [selectedNutritionMetric]
   );
 
   // 1. Aggregate Habits & Inertia Daily Series
@@ -403,12 +461,267 @@ export function EvolutionStatsSection() {
     };
   }, [state.bodySnapshots, todayKey, dayWindow, activeBodyMeta]);
 
+  // 4. Aggregate Nutrition & Hydration Daily Series
+  const nutritionAnalysis = useMemo(() => {
+    const byDate = new Map<
+      string,
+      {
+        date: string;
+        rawKcal: number;
+        rawProtein: number;
+        rawCarbs: number;
+        rawFat: number;
+        entryCount: number;
+        slots: Set<MealSlot>;
+      }
+    >();
+
+    for (const log of state.nutritionLogs) {
+      let existing = byDate.get(log.date);
+      if (!existing) {
+        existing = {
+          date: log.date,
+          rawKcal: 0,
+          rawProtein: 0,
+          rawCarbs: 0,
+          rawFat: 0,
+          entryCount: 0,
+          slots: new Set<MealSlot>(),
+        };
+        byDate.set(log.date, existing);
+      }
+      existing.rawKcal += Number(log.kcal) || 0;
+      existing.rawProtein += Number(log.proteinG) || 0;
+      existing.rawCarbs += Number(log.carbsG) || 0;
+      existing.rawFat += Number(log.fatG) || 0;
+      existing.entryCount += 1;
+      existing.slots.add(log.mealSlot);
+    }
+
+    const allFoodDays: DailyNutritionSummary[] = Array.from(byDate.values()).map(
+      (d) => {
+        const kcal = Math.round(d.rawKcal);
+        const proteinG = Number(d.rawProtein.toFixed(1));
+        const carbsG = Number(d.rawCarbs.toFixed(1));
+        const fatG = Number(d.rawFat.toFixed(1));
+        const medal =
+          state.nutritionMedalByDate[d.date] ??
+          evaluateDailyNutritionMedal({
+            kcal,
+            proteinG,
+            entryCount: d.entryCount,
+            targets: nutritionTargets,
+          });
+        return {
+          date: d.date,
+          kcal,
+          proteinG,
+          carbsG,
+          fatG,
+          entryCount: d.entryCount,
+          mealSlotsCount: d.slots.size,
+          medal,
+          waterMl: Math.round(Number(state.waterByDate[d.date]) || 0),
+        };
+      }
+    );
+
+    const windowedFoodDays = filterByDayWindow(
+      allFoodDays,
+      (d) => d.date,
+      todayKey,
+      dayWindow
+    );
+
+    let bronzeTotal = 0;
+    let silverTotal = 0;
+    let goldTotal = 0;
+    const countedMedalDates = new Set<string>();
+    for (const day of windowedFoodDays) {
+      if (day.medal) {
+        countedMedalDates.add(day.date);
+        if (day.medal === "bronze") bronzeTotal += 1;
+        else if (day.medal === "silver") silverTotal += 1;
+        else if (day.medal === "gold") goldTotal += 1;
+      }
+    }
+    const persistedMedalsWindowed = filterByDayWindow(
+      Object.entries(state.nutritionMedalByDate).map(([date, medal]) => ({
+        date,
+        medal,
+      })),
+      (m) => m.date,
+      todayKey,
+      dayWindow
+    );
+    for (const pm of persistedMedalsWindowed) {
+      if (countedMedalDates.has(pm.date)) continue;
+      if (pm.medal === "bronze") bronzeTotal += 1;
+      else if (pm.medal === "silver") silverTotal += 1;
+      else if (pm.medal === "gold") goldTotal += 1;
+    }
+
+    const allWaterDays = Object.entries(state.waterByDate)
+      .map(([date, ml]) => ({ date, ml: Math.round(Number(ml) || 0) }))
+      .filter((d) => d.ml > 0);
+    const windowedWaterDays = filterByDayWindow(
+      allWaterDays,
+      (d) => d.date,
+      todayKey,
+      dayWindow
+    );
+    const waterGoalDaysCount = windowedWaterDays.filter(
+      (d) =>
+        state.waterGoalAwardedDates.includes(d.date) ||
+        d.ml >= nutritionTargets.waterTargetMl
+    ).length;
+
+    const getMedalBadge = (
+      medal?: MedalTier
+    ): {
+      badgeText?: string;
+      badgeTone?: "gold" | "silver" | "bronze";
+    } => {
+      if (medal === "gold") {
+        return { badgeText: "Medalla Oro", badgeTone: "gold" };
+      }
+      if (medal === "silver") {
+        return { badgeText: "Medalla Plata", badgeTone: "silver" };
+      }
+      if (medal === "bronze") {
+        return { badgeText: "Medalla Bronce", badgeTone: "bronze" };
+      }
+      return {};
+    };
+
+    let points: NormalizedPoint[];
+
+    if (selectedNutritionMetric === "water") {
+      const waterSeries = computeSeriesWithDeltas(
+        windowedWaterDays,
+        (d) => d.date,
+        (d) => d.ml
+      );
+      points = waterSeries.map((s) => {
+        const glasses = formatNum(s.value / 250, 1);
+        const metGoal =
+          state.waterGoalAwardedDates.includes(s.date) ||
+          s.value >= nutritionTargets.waterTargetMl;
+        return {
+          id: `nut-water-${s.date}`,
+          date: s.date,
+          value: s.value,
+          formattedValue: `${Math.round(s.value)} ml`,
+          deltaFromPrev: s.deltaFromPrev,
+          deltaFromFirst: s.deltaFromFirst,
+          formattedDeltaPrev: formatSignedDelta(s.deltaFromPrev, "ml", 0),
+          isPositiveDelta: s.deltaFromPrev !== null && s.deltaFromPrev > 0,
+          detailText: `${glasses} ${
+            Number(glasses) === 1 ? "vaso" : "vasos"
+          } (250 ml) · Meta ref. ${nutritionTargets.waterTargetMl} ml`,
+          badgeText: metGoal ? "Meta hidratación" : undefined,
+          badgeTone: metGoal ? "sage" : undefined,
+        };
+      });
+    } else {
+      const foodSeries = computeSeriesWithDeltas(
+        windowedFoodDays,
+        (d) => d.date,
+        (d) =>
+          selectedNutritionMetric === "protein" ? d.proteinG : d.kcal
+      );
+      points = foodSeries.map((s) => {
+        const d = s.item;
+        const badge = getMedalBadge(d.medal);
+        if (selectedNutritionMetric === "protein") {
+          return {
+            id: `nut-prot-${s.date}`,
+            date: s.date,
+            value: s.value,
+            formattedValue: `${formatNum(s.value, 1)} g`,
+            deltaFromPrev: s.deltaFromPrev,
+            deltaFromFirst: s.deltaFromFirst,
+            formattedDeltaPrev: formatSignedDelta(s.deltaFromPrev, "g", 1),
+            isPositiveDelta: s.deltaFromPrev !== null && s.deltaFromPrev > 0,
+            detailText: `${d.mealSlotsCount} ${
+              d.mealSlotsCount === 1 ? "comida" : "comidas"
+            } (${d.entryCount} reg.) · ${d.kcal} kcal${
+              d.waterMl > 0 ? ` · ${d.waterMl} ml agua` : ""
+            }`,
+            ...badge,
+          };
+        }
+
+        const prevVal =
+          s.deltaFromPrev !== null ? s.value - s.deltaFromPrev : null;
+        const movedCloserToTarget =
+          prevVal !== null &&
+          Math.abs(s.value - nutritionTargets.kcalTarget) <=
+            Math.abs(prevVal - nutritionTargets.kcalTarget);
+
+        return {
+          id: `nut-kcal-${s.date}`,
+          date: s.date,
+          value: s.value,
+          formattedValue: `${Math.round(s.value)} kcal`,
+          deltaFromPrev: s.deltaFromPrev,
+          deltaFromFirst: s.deltaFromFirst,
+          formattedDeltaPrev: formatSignedDelta(s.deltaFromPrev, "kcal", 0),
+          isPositiveDelta: movedCloserToTarget,
+          detailText: `P ${formatNum(d.proteinG, 1)}g · C ${formatNum(
+            d.carbsG,
+            0
+          )}g · G ${formatNum(d.fatG, 0)}g · ${d.mealSlotsCount} ${
+            d.mealSlotsCount === 1 ? "comida" : "comidas"
+          }`,
+          ...badge,
+        };
+      });
+    }
+
+    const latestPoint = points.length > 0 ? points[points.length - 1] : null;
+    const averageValue =
+      points.length > 0
+        ? points.reduce((sum, p) => sum + p.value, 0) / points.length
+        : null;
+    const targetRefFormatted =
+      selectedNutritionMetric === "protein"
+        ? `${nutritionTargets.proteinTargetG} g`
+        : selectedNutritionMetric === "kcal"
+        ? `${nutritionTargets.kcalTarget} kcal`
+        : `${nutritionTargets.waterTargetMl} ml`;
+
+    return {
+      points,
+      latestPoint,
+      averageValue,
+      targetRefFormatted,
+      bronzeTotal,
+      silverTotal,
+      goldTotal,
+      totalMedals: bronzeTotal + silverTotal + goldTotal,
+      activeDaysCount: points.length,
+      waterGoalDaysCount,
+    };
+  }, [
+    state.nutritionLogs,
+    state.nutritionMedalByDate,
+    state.waterByDate,
+    state.waterGoalAwardedDates,
+    nutritionTargets,
+    todayKey,
+    dayWindow,
+    selectedNutritionMetric,
+  ]);
+
   const activePoints: NormalizedPoint[] =
     activeArea === "habits"
       ? habitsAnalysis.points
       : activeArea === "gym"
       ? gymAnalysis.points
-      : bodyAnalysis.points;
+      : activeArea === "body"
+      ? bodyAnalysis.points
+      : nutritionAnalysis.points;
 
   //Newest-first rows for the Layer 2 responsive table
   const newestFirstRows = useMemo(
@@ -459,6 +772,21 @@ export function EvolutionStatsSection() {
         unit: activeBodyMeta.unit,
       };
     }
+    if (activeArea === "nutrition") {
+      const isWater = selectedNutritionMetric === "water";
+      return {
+        caption: `Historial nutricional de ${activeNutritionMeta.label}`,
+        col1: "Fecha",
+        col2: activeNutritionMeta.label,
+        col3: "Δ vs anterior",
+        col4: isWater ? "Vasos y referencia" : "Comidas y medalla",
+        chartTitle: isWater
+          ? `Curva de hidratación · ${activeNutritionMeta.label}`
+          : `Curva nutricional · ${activeNutritionMeta.label}`,
+        strokeVar: activeNutritionMeta.strokeVar,
+        unit: activeNutritionMeta.unit,
+      };
+    }
     return {
       caption: "Historial diario de hábitos y medallas",
       col1: "Fecha",
@@ -469,7 +797,13 @@ export function EvolutionStatsSection() {
       strokeVar: "var(--accent-action)",
       unit: "",
     };
-  }, [activeArea, activeExercise, activeBodyMeta]);
+  }, [
+    activeArea,
+    activeExercise,
+    activeBodyMeta,
+    activeNutritionMeta,
+    selectedNutritionMetric,
+  ]);
 
   // SVG Chart Geometry (viewBox="0 0 640 200")
   const chartGeometry = useMemo(() => {
@@ -552,7 +886,11 @@ export function EvolutionStatsSection() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `mob-evolucion-${activeArea}-${todayKey}.csv`;
+    const csvSlug =
+      activeArea === "nutrition"
+        ? `nutrition-${selectedNutritionMetric}`
+        : activeArea;
+    link.download = `mob-evolucion-${csvSlug}-${todayKey}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -584,6 +922,11 @@ export function EvolutionStatsSection() {
                 id: "body" as const,
                 label: "Cuerpo y Medidas",
                 icon: Ruler,
+              },
+              {
+                id: "nutrition" as const,
+                label: "Nutrición e Hidratación",
+                icon: Utensils,
               },
             ] as const
           ).map((area) => {
@@ -712,6 +1055,54 @@ export function EvolutionStatsSection() {
                   }`}
                 >
                   {metric.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Contextual Sub-Selector + Privacy Badge for Nutrición e Hidratación */}
+      {activeArea === "nutrition" && (
+        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              Métrica nutricional e hidratación
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)]">
+              <Lock
+                className="w-3 h-3 text-[var(--text-tertiary)]"
+                aria-hidden="true"
+              />
+              100% privado · Solo en tu dispositivo/perfil
+            </span>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Seleccionar métrica nutricional"
+            className="flex flex-wrap gap-1.5"
+          >
+            {NUTRITION_METRICS.map((metric) => {
+              const active = selectedNutritionMetric === metric.key;
+              const Icon = metric.key === "water" ? Droplets : Utensils;
+              return (
+                <button
+                  key={metric.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setSelectedNutritionMetric(metric.key);
+                    setInspectedIdx(null);
+                  }}
+                  className={`min-h-9 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? "border-[var(--accent-action)] bg-[var(--accent-action-soft)] text-[var(--accent-action)]"
+                      : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{metric.label}</span>
                 </button>
               );
             })}
@@ -930,6 +1321,80 @@ export function EvolutionStatsSection() {
         </div>
       )}
 
+      {activeArea === "nutrition" && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              Último registro
+            </div>
+            <div className="mt-1.5 text-2xl font-bold text-[var(--text-primary)]">
+              {nutritionAnalysis.latestPoint
+                ? nutritionAnalysis.latestPoint.formattedValue
+                : "—"}
+            </div>
+            <div className="mt-1 text-xs text-[var(--text-secondary)]">
+              {nutritionAnalysis.latestPoint
+                ? `${formatHumanDate(
+                    nutritionAnalysis.latestPoint.date
+                  )} · Meta ref. ${nutritionAnalysis.targetRefFormatted}`
+                : `Meta diaria ref.: ${nutritionAnalysis.targetRefFormatted}`}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              Promedio en periodo
+            </div>
+            <div className="mt-1.5 text-2xl font-bold text-[var(--text-primary)]">
+              {nutritionAnalysis.averageValue !== null
+                ? `${formatNum(
+                    nutritionAnalysis.averageValue,
+                    activeNutritionMeta.decimals
+                  )} ${activeNutritionMeta.unit}`
+                : "—"}
+            </div>
+            <div className="mt-1 text-xs text-[var(--text-secondary)]">
+              {nutritionAnalysis.latestPoint
+                ? `Δ vs inicio: ${formatSignedDelta(
+                    nutritionAnalysis.latestPoint.deltaFromFirst,
+                    activeNutritionMeta.unit,
+                    activeNutritionMeta.decimals
+                  )}`
+                : "Sin lecturas en este rango"}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+              Medallas nutricionales / Días
+            </div>
+            <div className="mt-1.5 flex items-baseline gap-2 text-2xl font-bold">
+              <span style={{ color: "var(--medal-bronze)" }}>
+                {nutritionAnalysis.bronzeTotal}
+              </span>
+              <span className="text-sm text-[var(--text-tertiary)]">/</span>
+              <span style={{ color: "var(--medal-silver)" }}>
+                {nutritionAnalysis.silverTotal}
+              </span>
+              <span className="text-sm text-[var(--text-tertiary)]">/</span>
+              <span style={{ color: "var(--medal-gold)" }}>
+                {nutritionAnalysis.goldTotal}
+              </span>
+            </div>
+            <div className="mt-1 text-xs text-[var(--text-secondary)]">
+              {nutritionAnalysis.activeDaysCount}{" "}
+              {nutritionAnalysis.activeDaysCount === 1
+                ? "día registrado"
+                : "días registrados"}
+              {selectedNutritionMetric === "water" &&
+              nutritionAnalysis.waterGoalDaysCount > 0
+                ? ` · ${nutritionAnalysis.waterGoalDaysCount} en meta de agua`
+                : " · Bronce / Plata / Oro"}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Curva Minimalista SVG Interactiva */}
       <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-2.5">
@@ -980,6 +1445,8 @@ export function EvolutionStatsSection() {
                 ? "Registra una serie rápida en Fuerza / Gym o amplía el rango a «Todo» para visualizar tu progresión de cargas."
                 : activeArea === "body"
                 ? "Guarda un control tranquilo en Cuerpo / Medidas o selecciona otra métrica para trazar tu curva."
+                : activeArea === "nutrition"
+                ? "Registra una comida rápida, un combo de 1 toque o tu hidratación en la pestaña Nutrición para trazar tu curva."
                 : "Completa un hábito hoy (incluso en nivel Bronce de 2 min) para iniciar tu historial de consistencia."}
             </p>
             {activeArea === "gym" && (
@@ -1105,7 +1572,11 @@ export function EvolutionStatsSection() {
                     >
                       {formatNum(
                         tick.val,
-                        activeArea === "habits" ? 0 : 1
+                        activeArea === "habits" ||
+                          (activeArea === "nutrition" &&
+                            selectedNutritionMetric !== "protein")
+                          ? 0
+                          : 1
                       )}
                     </text>
                   </g>
@@ -1325,7 +1796,16 @@ export function EvolutionStatsSection() {
                         {row.badgeText && (
                           <span
                             className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold text-white"
-                            style={{ backgroundColor: "var(--medal-gold)" }}
+                            style={{
+                              backgroundColor:
+                                row.badgeTone === "silver"
+                                  ? "var(--medal-silver)"
+                                  : row.badgeTone === "bronze"
+                                  ? "var(--medal-bronze)"
+                                  : row.badgeTone === "sage"
+                                  ? "var(--accent-sage)"
+                                  : "var(--medal-gold)",
+                            }}
                           >
                             <Award
                               className="w-2.5 h-2.5 shrink-0"
