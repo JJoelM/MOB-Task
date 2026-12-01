@@ -1,4 +1,4 @@
-# MOB — Hábitos, Misiones, Fuerza y Vínculos
+# MOB — Hábitos, Misiones, Nutrición, Fuerza y Vínculos
 
 Aplicación multiplataforma (**Teléfono y PC**) para construir hábitos, planificar el día sin rigidez, seguir tu evolución física real y sostener el impulso en **Dúo** (pareja/mejor amigo) y **Crew** (amigos), diseñada bajo principios de la **Teoría de la Autodeterminación (SDT)** y progresión viva estilo Rockstar + claridad funcional Dieter Rams.
 
@@ -29,5 +29,6 @@ Abre `http://localhost:3000` en tu PC o desde tu teléfono en la misma red local
 - **Motor Anti-Aplazamiento y Modo En Misión:** Al pulsar `¿Aplazar?` puedes activar el **Modo 2 Minutos (Bronce)**, **dividir en 3 micro-pasos**, pedir **SOS Co-op de 15m a tu Dúo**, o reprogramar sin culpa, junto con temporizador enfocado.
 - **Registro de Fuerza en 3 Segundos (`Fuerza / Gym`):** Cargas progresivas sin plantillas rígidas obligatorias, botones táctiles rápidos (`Repetir última`, `+2.5 kg y Registrar`), cálculo en vivo de **1RM estimado (Epley)**, volumen y detección automática de récords personales (**PR**).
 - **Cuerpo y Medidas con Guías SVG (`Solo` vs `Con asistencia`):** Check-in antropométrico 100% privado con 16 ilustraciones técnicas de cinta métrica (frente al espejo o asistido junto a tu Dúo/amigo), estimación **% Grasa US Navy**, relación cintura-altura (**WHtR**) y diagnóstico funcional SDT sin juicios estéticos.
-- **Tablas y Estadísticas de Evolución (`Tablas e Historial`):** Vista longitudinal en 2 capas (tarjetas de Δ + curva minimalista SVG interactiva arriba; tabla responsiva con `@container` queries, encabezados fijos y **Exportar CSV** abajo) para Hábitos, Fuerza y Cuerpo en ventanas de `4 sem`, `3 meses` o `Todo`.
-- **Siguiente Etapa Lista:** Esquema SQL (`supabase/schema.sql`) y adaptadores preparados para **USDA FoodData Central / Open Food Facts** y **Google Health Connect** vía Capacitor.
+- **Nutrición Científica Adaptativa (`Nutrición`):** 5.ª pestaña principal 100% privada con metas diarias adaptativas **Katch-McArdle** (usando masa magra de Antropometría US Navy o peso de referencia), **bono dinámico de recuperación** en días de entrenamiento (`+210 kcal` / `+450 ml`), catálogo base **USDA en español a 0 ms**, búsqueda en vivo + lector de **código de barras (EAN)** con **Open Food Facts**, **Combos de 1 toque**, **Hidratación rápida** y medallas nutricionales no punitivas.
+- **Tablas y Estadísticas de Evolución (`Tablas e Historial`):** Vista longitudinal en 2 capas (tarjetas de Δ + curva minimalista SVG interactiva arriba; tabla responsiva con `@container` queries, encabezados fijos y **Exportar CSV** abajo) para **Hábitos**, **Fuerza**, **Cuerpo** y **Nutrición e Hidratación** (proteína, kcal y agua) en ventanas de `4 sem`, `3 meses` o `Todo`.
+- **Siguiente Etapa Lista:** Esquema SQL (`supabase/schema.sql`) y base PWA/Capacitor preparados para sincronización nativa con **Google Health Connect** en Android.

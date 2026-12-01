@@ -8,6 +8,7 @@ import { OnboardingFlow } from "@/components/OnboardingFlow";
 import { AppShell } from "@/components/AppShell";
 import { TodayView } from "@/components/TodayView";
 import { PlanView } from "@/components/PlanView";
+import { NutritionView } from "@/components/NutritionView";
 import { ProgressHudView } from "@/components/ProgressHudView";
 import { BondsView } from "@/components/BondsView";
 import { MissionFocusOverlay } from "@/components/MissionFocusOverlay";
@@ -51,6 +52,7 @@ function MobWorkspace() {
               />
             )}
             {activeNav === "plan" && <PlanView />}
+            {activeNav === "nutrition" && <NutritionView />}
             {activeNav === "progress" && <ProgressHudView />}
             {activeNav === "bonds" && <BondsView />}
           </motion.div>
