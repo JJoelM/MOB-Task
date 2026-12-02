@@ -39,7 +39,7 @@ import {
   DEFAULT_NUTRITION_COMBOS,
   evaluateDailyNutritionMedal,
   scaleFoodMacros,
-  searchLocalUsdaCatalog,
+  searchLocalFoodCatalog,
   summarizeDailyNutrition,
 } from "@/lib/nutrition-domain";
 import {
@@ -464,8 +464,8 @@ export function NutritionView() {
 
   // Instant 0ms local ARGENFOODS / USDA search results
   const localUsdaMatches = useMemo(
-    () => searchLocalUsdaCatalog(foodQuery, 8),
-    [foodQuery]
+    () => searchLocalFoodCatalog(foodQuery, locale, 10),
+    [foodQuery, locale]
   );
 
   // Open Portion & Gram Drawer for a selected FoodCatalogItem
