@@ -1,4 +1,8 @@
-import { FoodCatalogItem, NutritionPortionPreset } from "@/types/mob";
+import {
+  AppLocale,
+  FoodCatalogItem,
+  NutritionPortionPreset,
+} from "@/types/mob";
 
 export const MOB_NUTRITION_USER_AGENT =
   "MOB-HabitTracker/1.0 (https://github.com/JJoelM/MOB-Task)";
@@ -9,8 +13,66 @@ export interface NutritionSearchApiResponse {
   message?: string;
 }
 
+export interface NormalizeOpenFoodFactsOptions {
+  fromArgentinaNode?: boolean;
+}
+
 const BARCODE_DIGITS_REGEX = /^\d{8,14}$/;
 const KJ_PER_KCAL = 4.184;
+
+const ARGENTINE_BRANDS_NORMALIZED = [
+  "la serenisima",
+  "sancor",
+  "ilolay",
+  "tregar",
+  "milkaut",
+  "arcor",
+  "bagley",
+  "terrabusi",
+  "granix",
+  "havanna",
+  "cachafaz",
+  "guaymallen",
+  "jorgito",
+  "capitan del espacio",
+  "marolio",
+  "lucchetti",
+  "matarazzo",
+  "fargo",
+  "lactal",
+  "playadito",
+  "taragui",
+  "rosamonte",
+  "cbse",
+  "la merced",
+  "paty",
+  "paladini",
+  "casancrem",
+  "finlandia",
+  "ser",
+  "gallo",
+  "natura",
+  "cocinero",
+  "paulina",
+  "aguila",
+  "cofler",
+] as const;
+
+const ARGENTINE_BRAND_PATTERNS = ARGENTINE_BRANDS_NORMALIZED.map(
+  (brand) =>
+    new RegExp(
+      `(?:^|[^a-z0-9])${brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:$|[^a-z0-9])`
+    )
+);
+
+function normalizeSearchText(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 function parseFiniteNumber(value: unknown): number | null {
   if (typeof value === "number") {
@@ -68,6 +130,37 @@ function parseNutriScore(rawGrade: unknown): FoodCatalogItem["nutriScore"] {
   return undefined;
 }
 
+function isArgentineBrand(brand?: string): boolean {
+  if (!brand) return false;
+  const normalized = normalizeSearchText(brand);
+  if (!normalized) return false;
+  return ARGENTINE_BRAND_PATTERNS.some((pattern) => pattern.test(normalized));
+}
+
+function hasArgentineCountryTag(rawCountriesTags: unknown): boolean {
+  const rawList: unknown[] = Array.isArray(rawCountriesTags)
+    ? rawCountriesTags
+    : typeof rawCountriesTags === "string"
+      ? rawCountriesTags.split(",")
+      : [];
+
+  for (const entry of rawList) {
+    if (typeof entry !== "string") continue;
+    const normalized = normalizeSearchText(entry);
+    if (
+      normalized === "ar" ||
+      normalized === "en:ar" ||
+      normalized === "es:ar" ||
+      normalized === "argentina" ||
+      normalized === "en:argentina" ||
+      normalized.endsWith(":argentina")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Trims whitespace/hyphens and validates 8 to 14 ASCII digits (EAN-8, UPC-A, EAN-13, GTIN-14),
  * strictly preserving leading zeros.
@@ -84,11 +177,22 @@ export function sanitizeBarcode(raw: string): string | null {
 }
 
 /**
+ * Detects GS1 Argentina barcodes (prefix `779`, e.g. EAN-13 `779xxxxxxxxxx` or 8-14 digit variants).
+ */
+export function isArgentineBarcode(barcode?: string): boolean {
+  if (!barcode) return false;
+  const cleaned = sanitizeBarcode(barcode);
+  if (!cleaned) return false;
+  return /^779\d{10}$/.test(cleaned) || cleaned.startsWith("779");
+}
+
+/**
  * Normalizes a raw Open Food Facts product payload into a clean FoodCatalogItem.
  * Rejects products with missing names, negative macros, or empty/non-numeric nutriments.
  */
 export function normalizeOpenFoodFactsProduct(
-  rawProduct: Record<string, unknown>
+  rawProduct: Record<string, unknown>,
+  options?: NormalizeOpenFoodFactsOptions
 ): FoodCatalogItem | null {
   if (!rawProduct || typeof rawProduct !== "object" || Array.isArray(rawProduct)) {
     return null;
@@ -98,11 +202,19 @@ export function normalizeOpenFoodFactsProduct(
     rawProduct.product_name_es,
     rawProduct.product_name,
     rawProduct.generic_name,
-    rawProduct.generic_name_es
+    rawProduct.generic_name_es,
+    rawProduct.product_name_en,
+    rawProduct.generic_name_en
   );
   if (!name) {
     return null;
   }
+
+  const nameEn =
+    firstNonEmptyString(
+      rawProduct.product_name_en,
+      rawProduct.generic_name_en
+    ) || undefined;
 
   const rawNutriments = rawProduct.nutriments;
   if (
@@ -179,7 +291,14 @@ export function normalizeOpenFoodFactsProduct(
   const fiberPer100g =
     rawFiber !== null ? roundMacroGrams(rawFiber) : undefined;
 
+  const isArgentineProduct =
+    Boolean(options?.fromArgentinaNode) ||
+    isArgentineBarcode(validBarcode ?? rawCode) ||
+    hasArgentineCountryTag(rawProduct.countries_tags) ||
+    isArgentineBrand(brand);
+
   const portions: NutritionPortionPreset[] = [];
+  const portionsEn: NutritionPortionPreset[] = [];
   const servingQuantity = parseFiniteNumber(rawProduct.serving_quantity);
   const servingSizeLabel = firstNonEmptyString(rawProduct.serving_size);
 
@@ -191,19 +310,30 @@ export function normalizeOpenFoodFactsProduct(
         : `1 porción (${roundedServingGrams} g)`,
       grams: roundedServingGrams,
     });
+    portionsEn.push({
+      label: servingSizeLabel
+        ? `Serving (${servingSizeLabel})`
+        : `1 serving (${roundedServingGrams} g)`,
+      grams: roundedServingGrams,
+    });
   }
 
   portions.push(
     { label: "100 g", grams: 100 },
     { label: "Media porción (50 g)", grams: 50 }
   );
+  portionsEn.push(
+    { label: "100 g", grams: 100 },
+    { label: "Half serving (50 g)", grams: 50 }
+  );
 
   return {
     id: externalId ? `off-${externalId}` : `off-${slugifyFoodId(name)}`,
-    source: "open_food_facts",
+    source: isArgentineProduct ? "open_food_facts_ar" : "open_food_facts",
     externalId,
     barcode: validBarcode ?? undefined,
     name,
+    ...(nameEn ? { nameEn } : {}),
     brand,
     kcalPer100g: computedKcal,
     proteinPer100g,
@@ -212,6 +342,7 @@ export function normalizeOpenFoodFactsProduct(
     fiberPer100g,
     nutriScore,
     portions,
+    portionsEn,
   };
 }
 
@@ -373,6 +504,7 @@ export function normalizeUsdaFdcFood(
     rawFiber !== null ? roundMacroGrams(rawFiber) : undefined;
 
   const portions: NutritionPortionPreset[] = [];
+  const portionsEn: NutritionPortionPreset[] = [];
   const servingSize = parseFiniteNumber(rawFood.servingSize);
   const servingUnit = firstNonEmptyString(rawFood.servingSizeUnit).toLowerCase();
   const householdText = firstNonEmptyString(rawFood.householdServingFullText);
@@ -390,11 +522,21 @@ export function normalizeUsdaFdcFood(
         : `1 porción (${roundedServing} g)`,
       grams: roundedServing,
     });
+    portionsEn.push({
+      label: householdText
+        ? `Serving (${householdText})`
+        : `1 serving (${roundedServing} g)`,
+      grams: roundedServing,
+    });
   }
 
   portions.push(
     { label: "100 g", grams: 100 },
     { label: "Media porción (50 g)", grams: 50 }
+  );
+  portionsEn.push(
+    { label: "100 g", grams: 100 },
+    { label: "Half serving (50 g)", grams: 50 }
   );
 
   return {
@@ -403,6 +545,7 @@ export function normalizeUsdaFdcFood(
     externalId,
     barcode,
     name,
+    nameEn: name,
     brand,
     kcalPer100g,
     proteinPer100g,
@@ -410,5 +553,150 @@ export function normalizeUsdaFdcFood(
     fatPer100g,
     fiberPer100g,
     portions,
+    portionsEn,
   };
+}
+
+function mergeDuplicateFoodItem(
+  existing: FoodCatalogItem,
+  incoming: FoodCatalogItem
+): FoodCatalogItem {
+  const preferArSource =
+    existing.source === "open_food_facts_ar" ||
+    incoming.source === "open_food_facts_ar";
+
+  return {
+    ...existing,
+    source: preferArSource ? "open_food_facts_ar" : existing.source,
+    nameEn: existing.nameEn ?? incoming.nameEn,
+    portionsEn: existing.portionsEn ?? incoming.portionsEn,
+    brand: existing.brand ?? incoming.brand,
+    nutriScore: existing.nutriScore ?? incoming.nutriScore,
+  };
+}
+
+function deduplicateFoodCatalogItems(items: FoodCatalogItem[]): FoodCatalogItem[] {
+  const unique: FoodCatalogItem[] = [];
+  const indexById = new Map<string, number>();
+  const indexByBarcode = new Map<string, number>();
+
+  for (const item of items) {
+    const cleanCode = item.barcode ? sanitizeBarcode(item.barcode) : null;
+    const existingIdx =
+      indexById.get(item.id) ??
+      (cleanCode ? indexByBarcode.get(cleanCode) : undefined);
+
+    if (existingIdx !== undefined) {
+      unique[existingIdx] = mergeDuplicateFoodItem(unique[existingIdx], item);
+      continue;
+    }
+
+    const nextIdx = unique.length;
+    unique.push(item);
+    indexById.set(item.id, nextIdx);
+    if (cleanCode) {
+      indexByBarcode.set(cleanCode, nextIdx);
+    }
+  }
+
+  return unique;
+}
+
+function scoreFoodItemForRegion(
+  item: FoodCatalogItem,
+  normQuery: string,
+  tokens: string[],
+  locale: AppLocale
+): number {
+  let score = 0;
+
+  if (item.source === "argenfoods_base") {
+    score += 140;
+  } else if (item.source === "open_food_facts_ar") {
+    score += 120;
+  } else if (item.source === "usda_base") {
+    score += 25;
+  } else if (item.source === "usda_api") {
+    score += locale === "en" ? 25 : 15;
+  }
+
+  if (isArgentineBarcode(item.barcode)) {
+    score += 40;
+  }
+
+  if (isArgentineBrand(item.brand)) {
+    score += 30;
+  }
+
+  if (!normQuery) {
+    return score;
+  }
+
+  const normName = normalizeSearchText(item.name);
+  const normNameEn = item.nameEn ? normalizeSearchText(item.nameEn) : "";
+  const normBrand = item.brand ? normalizeSearchText(item.brand) : "";
+  const combined = `${normName} ${normNameEn} ${normBrand}`.trim();
+
+  if (normName === normQuery || (normNameEn && normNameEn === normQuery)) {
+    score += 50;
+  } else if (normBrand && normBrand === normQuery) {
+    score += 40;
+  }
+
+  if (
+    normName.startsWith(normQuery) ||
+    (normNameEn && normNameEn.startsWith(normQuery))
+  ) {
+    score += 35;
+  }
+
+  if (combined.includes(normQuery)) {
+    score += 20;
+  }
+
+  if (tokens.length > 0) {
+    let matchedTokens = 0;
+    for (const token of tokens) {
+      if (combined.includes(token)) {
+        matchedTokens += 1;
+      }
+    }
+
+    if (matchedTokens === 0) {
+      score -= 40;
+    } else {
+      score += Math.round((matchedTokens / tokens.length) * 25);
+    }
+  }
+
+  return score;
+}
+
+/**
+ * Deduplicates food items and prioritizes Argentine products (`open_food_facts_ar`,
+ * GS1 `779` barcodes, recognized Argentine brands) and strong query matches above
+ * unrelated global/European Open Food Facts entries.
+ */
+export function rankRegionalFoodItems(
+  items: FoodCatalogItem[],
+  query: string,
+  locale: AppLocale = "es"
+): FoodCatalogItem[] {
+  const deduped = deduplicateFoodCatalogItems(items);
+  const normQuery = normalizeSearchText(query);
+  const tokens = normQuery ? normQuery.split(" ").filter(Boolean) : [];
+
+  return deduped
+    .map((item, index) => ({
+      item,
+      index,
+      score: scoreFoodItemForRegion(item, normQuery, tokens, locale),
+    }))
+    .sort((a, b) => {
+      if (b.score !== a.score) {
+        return b.score - a.score;
+      }
+      return a.index - b.index;
+    })
+    .map((entry) => entry.item);
 }
