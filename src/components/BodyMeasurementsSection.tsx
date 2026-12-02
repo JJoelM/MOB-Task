@@ -14,12 +14,12 @@ import {
   Users,
 } from "lucide-react";
 import { useMob } from "@/context/MobContext";
-import { MORPHOLOGICAL_PROFILES } from "@/lib/fitness-domain";
+import { getMeasurementSvgPath } from "@/lib/measurement-guides";
 import {
-  getMeasurementGuide,
-  getMeasurementSvgPath,
-  MEASUREMENT_GUIDES,
-} from "@/lib/measurement-guides";
+  getMeasurementGuides,
+  getMorphologicalProfiles,
+  tr,
+} from "@/lib/i18n";
 import { MeasurementMode, MeasurementZone } from "@/types/mob";
 
 interface FormDraft {
@@ -51,7 +51,17 @@ function parsePositiveDecimal(raw: string): number | undefined {
 }
 
 export function BodyMeasurementsSection() {
-  const { state, todayKey, addBodySnapshot, deleteBodySnapshot } = useMob();
+  const { state, locale, todayKey, addBodySnapshot, deleteBodySnapshot } =
+    useMob();
+
+  const localizedGuides = useMemo(
+    () => getMeasurementGuides(locale),
+    [locale]
+  );
+  const localizedProfiles = useMemo(
+    () => getMorphologicalProfiles(locale),
+    [locale]
+  );
 
   const sortedSnapshots = useMemo(
     () =>
@@ -116,8 +126,9 @@ export function BodyMeasurementsSection() {
   const inputRefs = useRef<Partial<Record<FieldKey, HTMLInputElement | null>>>({});
 
   const activeGuide = useMemo(
-    () => getMeasurementGuide(activeZone),
-    [activeZone]
+    () =>
+      localizedGuides.find((g) => g.zone === activeZone) ?? localizedGuides[1],
+    [localizedGuides, activeZone]
   );
 
   const activeCues =
@@ -141,21 +152,41 @@ export function BodyMeasurementsSection() {
     if (!raw.trim()) {
       if (isRequired) {
         return key === "hipCm"
-          ? "Requerida en mujer para estimar % grasa US Navy."
-          : "Ingresa un valor numérico válido.";
+          ? tr(
+              locale,
+              "Requerida en mujer para estimar % grasa US Navy.",
+              "Required for women to estimate US Navy body fat %."
+            )
+          : tr(
+              locale,
+              "Ingresa un valor numérico válido.",
+              "Enter a valid numeric value."
+            );
       }
       return undefined;
     }
 
     if (val === undefined) {
-      return "Usa un número positivo (ej. 82.5).";
+      return tr(
+        locale,
+        "Usa un número positivo (ej. 82.5).",
+        "Use a positive number (e.g. 82.5)."
+      );
     }
 
     if (key === "heightCm" && (val < 110 || val > 240)) {
-      return "Ingresa tu estatura en cm (110–240).";
+      return tr(
+        locale,
+        "Ingresa tu estatura en cm (110–240).",
+        "Enter your height in cm (110–240)."
+      );
     }
     if (key === "weightKg" && (val < 30 || val > 280)) {
-      return "Ingresa tu peso en kg (30–280).";
+      return tr(
+        locale,
+        "Ingresa tu peso en kg (30–280).",
+        "Enter your weight in kg (30–280)."
+      );
     }
     if (
       key === "waistCm" &&
@@ -163,7 +194,11 @@ export function BodyMeasurementsSection() {
       currentDraft.sex === "male" &&
       val <= (parsePositiveDecimal(currentDraft.neckCm) ?? 0)
     ) {
-      return "La cintura debe ser mayor que el cuello para US Navy.";
+      return tr(
+        locale,
+        "La cintura debe ser mayor que el cuello para US Navy.",
+        "Waist must be greater than neck for US Navy formula."
+      );
     }
 
     return undefined;
@@ -200,8 +235,8 @@ export function BodyMeasurementsSection() {
 
   const handleZonePillSelect = (zone: MeasurementZone) => {
     setActiveZone(zone);
-    const guide = getMeasurementGuide(zone);
-    if (guide.tier === "complete" && !showComplete) {
+    const guide = localizedGuides.find((g) => g.zone === zone);
+    if (guide?.tier === "complete" && !showComplete) {
       setShowComplete(true);
     }
   };
@@ -268,14 +303,20 @@ export function BodyMeasurementsSection() {
     });
 
     setSavedNotice(
-      `Registro guardado (${snapshot.date}) · WHtR ${snapshot.waistToHeightRatio.toFixed(
-        2
-      )}`
+      tr(
+        locale,
+        `Registro guardado (${snapshot.date}) · WHtR ${snapshot.waistToHeightRatio.toFixed(
+          2
+        )}`,
+        `Check-in saved (${snapshot.date}) · WHtR ${snapshot.waistToHeightRatio.toFixed(
+          2
+        )}`
+      )
     );
   };
 
   const profileMeta = latest
-    ? MORPHOLOGICAL_PROFILES[latest.morphologicalProfile]
+    ? localizedProfiles[latest.morphologicalProfile]
     : null;
 
   const isHealthyWhtr = latest ? latest.waistToHeightRatio < 0.5 : false;
@@ -284,24 +325,47 @@ export function BodyMeasurementsSection() {
     <div className="space-y-6">
       {/* 1. Top Diagnóstico Funcional SDT Card */}
       <section
-        aria-label="Diagnóstico Funcional SDT"
+        aria-label={tr(
+          locale,
+          "Diagnóstico Funcional SDT",
+          "SDT Functional Assessment"
+        )}
         className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 sm:p-6 space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-sage-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent-sage)]">
               <Scale className="w-3.5 h-3.5" aria-hidden="true" />
-              Diagnóstico Funcional SDT
+              <span>
+                {tr(
+                  locale,
+                  "Diagnóstico Funcional SDT",
+                  "SDT Functional Assessment"
+                )}
+              </span>
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1 text-xs font-medium text-[var(--text-secondary)]">
-              <Lock className="w-3 h-3 text-[var(--text-tertiary)]" aria-hidden="true" />
-              100% privado · Solo en tu perfil
+              <Lock
+                className="w-3 h-3 text-[var(--text-tertiary)]"
+                aria-hidden="true"
+              />
+              <span>
+                {tr(
+                  locale,
+                  "100% privado · Solo en tu perfil",
+                  "100% private · Your profile only"
+                )}
+              </span>
             </span>
           </div>
 
           {latest && (
             <span className="text-xs text-[var(--text-tertiary)] tabular-nums">
-              Último control: {latest.date}
+              {tr(
+                locale,
+                `Último control: ${latest.date}`,
+                `Last check-in: ${latest.date}`
+              )}
             </span>
           )}
         </div>
@@ -324,7 +388,7 @@ export function BodyMeasurementsSection() {
               {/* US Navy Body Fat */}
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  % Grasa US Navy
+                  {tr(locale, "% Grasa US Navy", "US Navy Body Fat %")}
                 </div>
                 <div className="mt-1 text-2xl font-bold text-[var(--text-primary)]">
                   {latest.estimatedBodyFatPct !== undefined
@@ -333,17 +397,29 @@ export function BodyMeasurementsSection() {
                 </div>
                 <div className="mt-1 text-xs text-[var(--text-secondary)]">
                   {latest.estimatedBodyFatPct !== undefined
-                    ? `Estimación por perímetros (${latest.weightKg} kg)`
-                    : "Añade cadera para calcular"}
+                    ? tr(
+                        locale,
+                        `Estimación por perímetros (${latest.weightKg} kg)`,
+                        `Tape circumference estimate (${latest.weightKg} kg)`
+                      )
+                    : tr(
+                        locale,
+                        "Añade cadera para calcular",
+                        "Add hip measurement to calculate"
+                      )}
                 </div>
               </div>
 
               {/* Waist-to-Height Ratio */}
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Relación Cintura-Altura (WHtR)
+                  {tr(
+                    locale,
+                    "Relación Cintura-Altura (WHtR)",
+                    "Waist-to-Height Ratio (WHtR)"
+                  )}
                 </div>
-                <div className="mt-1 flex items-baseline gap-2">
+                <div className="mt-1 flex flex-wrap items-baseline gap-2">
                   <span className="text-2xl font-bold text-[var(--text-primary)]">
                     {latest.waistToHeightRatio.toFixed(2)}
                   </span>
@@ -357,28 +433,48 @@ export function BodyMeasurementsSection() {
                     {isHealthyWhtr && (
                       <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                     )}
-                    {isHealthyWhtr ? "< 0.50 óptimo" : "Meta < 0.50 óptimo"}
+                    <span>
+                      {isHealthyWhtr
+                        ? tr(locale, "< 0.50 óptimo", "< 0.50 optimal")
+                        : tr(locale, "Meta < 0.50", "Target < 0.50")}
+                    </span>
                   </span>
                 </div>
                 <div className="mt-1 text-xs text-[var(--text-secondary)]">
-                  Cintura {latest.waistCm} cm / Altura {latest.heightCm} cm
+                  {tr(
+                    locale,
+                    `Cintura ${latest.waistCm} cm / Altura ${latest.heightCm} cm`,
+                    `Waist ${latest.waistCm} cm / Height ${latest.heightCm} cm`
+                  )}
                 </div>
               </div>
 
               {/* Shoulder-to-Waist Ratio */}
               <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Relación Hombro-Cintura
+                  {tr(
+                    locale,
+                    "Relación Hombro-Cintura",
+                    "Shoulder-to-Waist Ratio"
+                  )}
                 </div>
                 <div className="mt-1 text-2xl font-bold text-[var(--text-primary)]">
                   {latest.shoulderToWaistRatio !== undefined
                     ? latest.shoulderToWaistRatio.toFixed(2)
-                    : "Opcional"}
+                    : tr(locale, "Opcional", "Optional")}
                 </div>
                 <div className="mt-1 text-xs text-[var(--text-secondary)]">
                   {latest.shoulderToWaistRatio !== undefined
-                    ? `Simetría estructural (${latest.shouldersCm} / ${latest.waistCm} cm)`
-                    : "Activa medidas completas para ver proporción"}
+                    ? tr(
+                        locale,
+                        `Simetría estructural (${latest.shouldersCm} / ${latest.waistCm} cm)`,
+                        `Structural symmetry (${latest.shouldersCm} / ${latest.waistCm} cm)`
+                      )
+                    : tr(
+                        locale,
+                        "Activa medidas completas para ver proporción",
+                        "Open full symmetry measurements to view ratio"
+                      )}
                 </div>
               </div>
             </div>
@@ -386,10 +482,18 @@ export function BodyMeasurementsSection() {
         ) : (
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
             <h2 className="text-base font-bold text-[var(--text-primary)]">
-              Sin lecturas corporales registradas aún
+              {tr(
+                locale,
+                "Sin lecturas corporales registradas aún",
+                "No body check-ins logged yet"
+              )}
             </h2>
             <p className="mt-1 text-xs text-[var(--text-secondary)] leading-relaxed">
-              Usa la guía visual de cinta métrica aquí debajo para guardar tu punto de partida tranquilo.
+              {tr(
+                locale,
+                "Usa la guía visual de cinta métrica aquí debajo para guardar tu punto de partida tranquilo.",
+                "Use the visual tape guide below to save a calm baseline check-in."
+              )}
             </p>
           </div>
         )}
@@ -400,75 +504,98 @@ export function BodyMeasurementsSection() {
             aria-hidden="true"
           />
           <span>
-            Control sugerido cada 7–14 días · Enfócate en la tendencia, no en un día aislado
+            {tr(
+              locale,
+              "Control sugerido cada 7–14 días · Enfócate en la tendencia, no en un día aislado",
+              "Suggested check-in every 7–14 days · Focus on trends, never a single day"
+            )}
           </span>
         </div>
       </section>
 
-      {/* 2. Interactive SVG Tape Guide + New Snapshot Form (side-by-side desktop, stacked mobile) */}
+      {/* 2. Interactive SVG Tape Guide + New Snapshot Form */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Column: Interactive SVG Tape Guide */}
         <section
-          aria-label="Guía de Cinta Métrica"
+          aria-label={tr(
+            locale,
+            "Guía de Cinta Métrica",
+            "Measuring Tape Guide"
+          )}
           className="lg:col-span-6 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-4"
         >
           <div className="flex items-center justify-between gap-2">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                Técnica Estandarizada
+                {tr(
+                  locale,
+                  "Técnica Estandarizada",
+                  "Standardized Technique"
+                )}
               </span>
               <h3 className="text-base font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                 <Ruler
                   className="w-4 h-4 text-[var(--accent-action)]"
                   aria-hidden="true"
                 />
-                Guía de Cinta Métrica
+                <span>
+                  {tr(locale, "Guía de Cinta Métrica", "Measuring Tape Guide")}
+                </span>
               </h3>
             </div>
             <span className="rounded-full bg-[var(--bg-muted)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)]">
-              {activeGuide.tier === "essential" ? "Esencial US Navy" : "Simetría"}
+              {activeGuide.tier === "essential"
+                ? tr(locale, "Esencial US Navy", "US Navy Essential")
+                : tr(locale, "Simetría", "Symmetry")}
             </span>
           </div>
 
           {/* Segmented Mode Switch: Solo vs Con asistencia */}
           <div
             role="group"
-            aria-label="Modo de medición"
+            aria-label={tr(locale, "Modo de medición", "Measurement mode")}
             className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[var(--bg-muted)] p-1.5"
           >
             <button
               type="button"
               onClick={() => setMode("solo")}
               aria-pressed={mode === "solo"}
-              className={`min-h-11 rounded-xl px-3 py-2 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+              className={`min-h-11 rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
                 mode === "solo"
                   ? "bg-[var(--bg-card)] text-[var(--text-primary)] shadow-xs border border-[var(--border-subtle)]"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <User className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Solo (Frente a espejo)</span>
+              <span>
+                {tr(locale, "Solo (Espejo)", "Solo (Mirror)")}
+              </span>
             </button>
             <button
               type="button"
               onClick={() => setMode("assisted")}
               aria-pressed={mode === "assisted"}
-              className={`min-h-11 rounded-xl px-3 py-2 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+              className={`min-h-11 rounded-xl px-2.5 py-2 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
                 mode === "assisted"
                   ? "bg-[var(--bg-card)] text-[var(--accent-sage)] shadow-xs border border-[var(--border-subtle)]"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>Con asistencia (Dúo / Amigo)</span>
+              <span>
+                {tr(locale, "Con asistencia", "Assisted (Duo)")}
+              </span>
             </button>
           </div>
 
-          {/* Warm Dúo note when assisted + duo connected */}
           {mode === "assisted" && state.duo.connected && (
             <div className="rounded-2xl border border-[var(--accent-sage)]/35 bg-[var(--accent-sage-soft)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] leading-relaxed">
               <strong className="font-semibold text-[var(--accent-sage)]">
-                Tip junto a {state.duo.partnerName}:
+                {tr(
+                  locale,
+                  `Tip junto a ${state.duo.partnerName}:`,
+                  `Tip with ${state.duo.partnerName}:`
+                )}
               </strong>{" "}
               {activeGuide.duoTip}
             </div>
@@ -477,10 +604,18 @@ export function BodyMeasurementsSection() {
           {/* Clickable Zone Pills */}
           <div className="space-y-2">
             <div className="text-[11px] font-medium text-[var(--text-secondary)]">
-              Zona anatómica (toca una zona o enfoca su casilla):
+              {tr(
+                locale,
+                "Zona anatómica (toca una zona o enfoca su casilla):",
+                "Body zone (tap a zone or focus its input):"
+              )}
             </div>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Zonas corporales">
-              {MEASUREMENT_GUIDES.map((guide) => {
+            <div
+              className="flex flex-wrap gap-1.5"
+              role="group"
+              aria-label={tr(locale, "Zonas corporales", "Body zones")}
+            >
+              {localizedGuides.map((guide) => {
                 const isSelected = guide.zone === activeZone;
                 return (
                   <button
@@ -488,7 +623,7 @@ export function BodyMeasurementsSection() {
                     type="button"
                     onClick={() => handleZonePillSelect(guide.zone)}
                     aria-pressed={isSelected}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors border ${
+                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors border cursor-pointer ${
                       isSelected
                         ? "border-[var(--accent-action)] bg-[var(--accent-action-soft)] text-[var(--accent-action)]"
                         : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -505,9 +640,17 @@ export function BodyMeasurementsSection() {
           <div className="space-y-2.5">
             <img
               src={getMeasurementSvgPath(activeZone, mode)}
-              alt={`Ilustración técnica para medir ${activeGuide.label.toLowerCase()} en modo ${
-                mode === "solo" ? "solo frente a espejo" : "con asistencia lateral"
-              }`}
+              alt={tr(
+                locale,
+                `Ilustración técnica para medir ${activeGuide.label.toLowerCase()} en modo ${
+                  mode === "solo"
+                    ? "solo frente a espejo"
+                    : "con asistencia lateral"
+                }`,
+                `Technical illustration for measuring ${activeGuide.label.toLowerCase()} in ${
+                  mode === "solo" ? "solo mirror" : "assisted side-reading"
+                } mode`
+              )}
               width={320}
               height={220}
               className="w-full h-auto rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
@@ -519,7 +662,17 @@ export function BodyMeasurementsSection() {
                   {activeGuide.label}
                 </h4>
                 <span className="text-[11px] text-[var(--text-tertiary)]">
-                  {mode === "solo" ? "Espejo + auto-lectura" : "Lectura lateral asistida"}
+                  {mode === "solo"
+                    ? tr(
+                        locale,
+                        "Espejo + auto-lectura",
+                        "Mirror + self-reading"
+                      )
+                    : tr(
+                        locale,
+                        "Lectura lateral asistida",
+                        "Assisted side reading"
+                      )}
                 </span>
               </div>
               <p className="text-xs font-medium text-[var(--text-primary)] leading-snug">
@@ -527,7 +680,10 @@ export function BodyMeasurementsSection() {
               </p>
               <ul className="space-y-1.5 pt-1 text-xs text-[var(--text-secondary)]">
                 {activeCues.map((cue, idx) => (
-                  <li key={idx} className="flex items-start gap-2 leading-relaxed">
+                  <li
+                    key={idx}
+                    className="flex items-start gap-2 leading-relaxed"
+                  >
                     <span
                       className="mt-1.5 h-1.5 w-1.5 rounded-full shrink-0 bg-[var(--accent-action)]"
                       aria-hidden="true"
@@ -544,16 +700,28 @@ export function BodyMeasurementsSection() {
         <section className="lg:col-span-6 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
           <div className="mb-4">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Check-in Antropométrico
+              {tr(
+                locale,
+                "Check-in Antropométrico",
+                "Anthropometric Check-in"
+              )}
             </span>
             <h3
               id={formHeadingId}
               className="text-base font-bold text-[var(--text-primary)]"
             >
-              Nuevo Registro Corporal ({todayKey})
+              {tr(
+                locale,
+                `Nuevo Registro Corporal (${todayKey})`,
+                `New Body Check-in (${todayKey})`
+              )}
             </h3>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Pre-cargado con tu último control para que actualizar tome menos de un minuto.
+              {tr(
+                locale,
+                "Pre-cargado con tu último control para que actualizar tome menos de un minuto.",
+                "Pre-filled from your last check-in so updating takes under a minute."
+              )}
             </p>
           </div>
 
@@ -565,16 +733,19 @@ export function BodyMeasurementsSection() {
             noValidate
             className="space-y-4"
           >
-            {/* Sex Radio Group (2 options exposed directly per modern-web-guidance forms) */}
             <fieldset className="space-y-1.5">
               <legend className="text-xs font-semibold text-[var(--text-primary)]">
-                Sexo biológico (fórmula US Navy)
+                {tr(
+                  locale,
+                  "Sexo biológico (fórmula US Navy)",
+                  "Biological sex (US Navy formula)"
+                )}
               </legend>
               <div className="grid grid-cols-2 gap-2 pt-0.5">
                 {(
                   [
-                    { value: "male", label: "Hombre" },
-                    { value: "female", label: "Mujer" },
+                    { value: "male", label: tr(locale, "Hombre", "Male") },
+                    { value: "female", label: tr(locale, "Mujer", "Female") },
                   ] as const
                 ).map((opt) => {
                   const radioId = `${baseId}-sex-${opt.value}`;
@@ -615,41 +786,49 @@ export function BodyMeasurementsSection() {
                 [
                   {
                     key: "heightCm" as const,
-                    label: "Altura (cm)",
+                    label: tr(locale, "Altura (cm)", "Height (cm)"),
                     required: true,
                     zone: undefined,
-                    hint: "Ej. 178",
+                    hint: tr(locale, "Ej. 178", "E.g. 178"),
                   },
                   {
                     key: "weightKg" as const,
-                    label: "Peso (kg)",
+                    label: tr(locale, "Peso (kg)", "Weight (kg)"),
                     required: true,
                     zone: undefined,
-                    hint: "Ej. 77.3",
+                    hint: tr(locale, "Ej. 77.3", "E.g. 77.3"),
                   },
                   {
                     key: "neckCm" as const,
-                    label: "Cuello (cm)",
+                    label: tr(locale, "Cuello (cm)", "Neck (cm)"),
                     required: true,
                     zone: "neck" as MeasurementZone,
-                    hint: "Bajo la nuez",
+                    hint: tr(locale, "Bajo la nuez", "Below larynx"),
                   },
                   {
                     key: "waistCm" as const,
-                    label: "Cintura (cm)",
+                    label: tr(locale, "Cintura (cm)", "Waist (cm)"),
                     required: true,
                     zone: "waist" as MeasurementZone,
-                    hint: "Línea del ombligo",
+                    hint: tr(locale, "Línea del ombligo", "Navel line"),
                   },
                   {
                     key: "hipCm" as const,
                     label:
                       draft.sex === "female"
-                        ? "Cadera (cm)"
-                        : "Cadera (cm · opcional)",
+                        ? tr(locale, "Cadera (cm)", "Hips (cm)")
+                        : tr(
+                            locale,
+                            "Cadera (cm · opcional)",
+                            "Hips (cm · optional)"
+                          ),
                     required: draft.sex === "female",
                     zone: "hip" as MeasurementZone,
-                    hint: "Mayor proyección glútea",
+                    hint: tr(
+                      locale,
+                      "Mayor proyección glútea",
+                      "Peak glute perimeter"
+                    ),
                   },
                 ] as const
               ).map((field) => {
@@ -693,7 +872,7 @@ export function BodyMeasurementsSection() {
                         handleFieldChange(field.key, e.target.value);
                       }}
                       onBlur={() => handleFieldBlur(field.key)}
-                      className="min-h-12 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-base tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+                      className="min-h-12 min-w-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-base tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
                     />
                     {fieldError && (
                       <span
@@ -715,52 +894,68 @@ export function BodyMeasurementsSection() {
                 aria-expanded={showComplete}
                 aria-controls={completeRegionId}
                 onClick={() => setShowComplete((prev) => !prev)}
-                className="w-full min-h-12 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)] flex items-center justify-between hover:bg-[var(--bg-muted)] transition-colors"
+                className="w-full min-h-12 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)] flex items-center justify-between hover:bg-[var(--bg-muted)] transition-colors cursor-pointer"
               >
-                <span>Medidas completas de simetría (opcional)</span>
+                <span>
+                  {tr(
+                    locale,
+                    "Medidas completas de simetría (opcional)",
+                    "Full symmetry measurements (optional)"
+                  )}
+                </span>
                 {showComplete ? (
-                  <ChevronUp className="w-4 h-4 text-[var(--text-secondary)]" aria-hidden="true" />
+                  <ChevronUp
+                    className="w-4 h-4 text-[var(--text-secondary)]"
+                    aria-hidden="true"
+                  />
                 ) : (
-                  <ChevronDown className="w-4 h-4 text-[var(--text-secondary)]" aria-hidden="true" />
+                  <ChevronDown
+                    className="w-4 h-4 text-[var(--text-secondary)]"
+                    aria-hidden="true"
+                  />
                 )}
               </button>
 
               <div
                 id={completeRegionId}
                 hidden={!showComplete}
-                className={showComplete ? "mt-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3.5" : "hidden"}
+                className={
+                  showComplete
+                    ? "mt-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3.5"
+                    : "hidden"
+                }
               >
                 {(
                   [
                     {
                       key: "shouldersCm" as const,
-                      label: "Hombros (cm)",
+                      label: tr(locale, "Hombros (cm)", "Shoulders (cm)"),
                       zone: "shoulders" as MeasurementZone,
-                      hint: "Deltoides externos",
+                      hint: tr(locale, "Deltoides externos", "Outer deltoids"),
                     },
                     {
                       key: "chestCm" as const,
-                      label: "Pecho (cm)",
+                      label: tr(locale, "Pecho (cm)", "Chest (cm)"),
                       zone: "chest" as MeasurementZone,
-                      hint: "Línea media esternal",
+                      hint: tr(locale, "Línea media esternal", "Mid-sternum"),
                     },
                     {
                       key: "bicepsCm" as const,
-                      label: "Bíceps (cm)",
+                      label: tr(locale, "Bíceps (cm)", "Biceps (cm)"),
                       zone: "biceps" as MeasurementZone,
-                      hint: "Mitad hombro-codo",
+                      hint: tr(locale, "Mitad hombro-codo", "Mid-arm"),
                     },
                     {
                       key: "thighCm" as const,
-                      label: "Muslo (cm)",
+                      label: tr(locale, "Muslo (cm)", "Thigh (cm)"),
                       zone: "thigh" as MeasurementZone,
-                      hint: "Muslo medio",
+                      hint: tr(locale, "Muslo medio", "Mid-thigh"),
                     },
                     {
                       key: "calfCm" as const,
-                      label: "Gemelo (cm)",
+                      label: tr(locale, "Gemelo (cm)", "Calf (cm)"),
                       zone: "calf" as MeasurementZone,
-                      hint: "Mayor perímetro",
+                      hint: tr(locale, "Mayor perímetro", "Widest point"),
                     },
                   ] as const
                 ).map((field) => {
@@ -789,11 +984,14 @@ export function BodyMeasurementsSection() {
                         aria-describedby={fieldError ? errId : undefined}
                         onFocus={() => setActiveZone(field.zone)}
                         onChange={(e) => {
-                          setTouched((prev) => ({ ...prev, [field.key]: true }));
+                          setTouched((prev) => ({
+                            ...prev,
+                            [field.key]: true,
+                          }));
                           handleFieldChange(field.key, e.target.value);
                         }}
                         onBlur={() => handleFieldBlur(field.key)}
-                        className="min-h-12 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-base tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
+                        className="min-h-12 min-w-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-base tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)]"
                       />
                       {fieldError && (
                         <span
@@ -814,7 +1012,15 @@ export function BodyMeasurementsSection() {
                 type="submit"
                 className="w-full min-h-12 rounded-2xl bg-[var(--accent-action)] px-5 py-3 text-sm font-bold text-white hover:opacity-95 transition-opacity cursor-pointer"
               >
-                Guardar control corporal ({mode === "solo" ? "Solo" : "Asistido"})
+                {tr(
+                  locale,
+                  `Guardar control corporal (${
+                    mode === "solo" ? "Solo" : "Asistido"
+                  })`,
+                  `Save body check-in (${
+                    mode === "solo" ? "Solo" : "Assisted"
+                  })`
+                )}
               </button>
 
               <div role="status" aria-live="polite" className="min-h-4">
@@ -829,23 +1035,35 @@ export function BodyMeasurementsSection() {
         </section>
       </div>
 
-      {/* 3. Compact Recent Check-ins List (last 4 snapshots) */}
+      {/* 3. Compact Recent Check-ins List */}
       <section
-        aria-label="Controles corporales recientes"
+        aria-label={tr(
+          locale,
+          "Controles corporales recientes",
+          "Recent body check-ins"
+        )}
         className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-3"
       >
         <div className="flex items-baseline justify-between gap-2">
           <h3 className="text-sm font-bold text-[var(--text-primary)]">
-            Últimos controles registrados
+            {tr(locale, "Últimos controles registrados", "Latest logged check-ins")}
           </h3>
           <span className="text-xs text-[var(--text-tertiary)] tabular-nums">
-            Mostrando {recentCheckins.length} de {sortedSnapshots.length}
+            {tr(
+              locale,
+              `Mostrando ${recentCheckins.length} de ${sortedSnapshots.length}`,
+              `Showing ${recentCheckins.length} of ${sortedSnapshots.length}`
+            )}
           </span>
         </div>
 
         {recentCheckins.length === 0 ? (
           <p className="text-xs text-[var(--text-secondary)]">
-            Aún no hay controles guardados.
+            {tr(
+              locale,
+              "Aún no hay controles guardados.",
+              "No saved check-ins yet."
+            )}
           </p>
         ) : (
           <div className="divide-y divide-[var(--border-subtle)]">
@@ -854,27 +1072,39 @@ export function BodyMeasurementsSection() {
                 key={snap.id}
                 className="py-3 first:pt-1 last:pb-1 flex flex-wrap items-center justify-between gap-3 tabular-nums"
               >
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-bold text-[var(--text-primary)]">
                       {snap.date}
                     </span>
                     <span className="rounded-md bg-[var(--bg-muted)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                      {snap.modeUsed === "assisted" ? "Con asistencia" : "Solo"}
+                      {snap.modeUsed === "assisted"
+                        ? tr(locale, "Con asistencia", "Assisted")
+                        : tr(locale, "Solo", "Solo")}
                     </span>
                     <span className="text-xs text-[var(--text-secondary)]">
-                      {MORPHOLOGICAL_PROFILES[snap.morphologicalProfile].label}
+                      {localizedProfiles[snap.morphologicalProfile].label}
                     </span>
                   </div>
                   <div className="text-xs text-[var(--text-secondary)] flex flex-wrap gap-x-3 gap-y-0.5">
-                    <span>Peso: {snap.weightKg} kg</span>
-                    <span>Cintura: {snap.waistCm} cm</span>
+                    <span>
+                      {tr(locale, "Peso:", "Weight:")} {snap.weightKg} kg
+                    </span>
+                    <span>
+                      {tr(locale, "Cintura:", "Waist:")} {snap.waistCm} cm
+                    </span>
                     <span>WHtR: {snap.waistToHeightRatio.toFixed(2)}</span>
                     {snap.estimatedBodyFatPct !== undefined && (
-                      <span>Grasa US Navy: {snap.estimatedBodyFatPct.toFixed(1)}%</span>
+                      <span>
+                        {tr(locale, "Grasa US Navy:", "US Navy BF:")}{" "}
+                        {snap.estimatedBodyFatPct.toFixed(1)}%
+                      </span>
                     )}
                     {snap.shouldersCm !== undefined && (
-                      <span>Hombros: {snap.shouldersCm} cm</span>
+                      <span>
+                        {tr(locale, "Hombros:", "Shoulders:")}{" "}
+                        {snap.shouldersCm} cm
+                      </span>
                     )}
                   </div>
                 </div>
@@ -882,11 +1112,17 @@ export function BodyMeasurementsSection() {
                 <button
                   type="button"
                   onClick={() => deleteBodySnapshot(snap.id)}
-                  aria-label={`Eliminar registro corporal del ${snap.date}`}
-                  className="min-h-10 min-w-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-secondary)] hover:text-[var(--accent-action)] hover:border-[var(--accent-action)] transition-colors inline-flex items-center justify-center gap-1.5"
+                  aria-label={tr(
+                    locale,
+                    `Eliminar registro corporal del ${snap.date}`,
+                    `Delete body check-in from ${snap.date}`
+                  )}
+                  className="min-h-10 min-w-10 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2 text-xs text-[var(--text-secondary)] hover:text-[var(--accent-action)] hover:border-[var(--accent-action)] transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span className="sr-only sm:not-sr-only">Borrar</span>
+                  <span className="sr-only sm:not-sr-only">
+                    {tr(locale, "Borrar", "Delete")}
+                  </span>
                 </button>
               </div>
             ))}

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useId, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import {
   Award,
@@ -22,14 +22,8 @@ import {
   DUO_OPERATION_TEMPLATES,
   MOB_CHARGE_DELTAS,
 } from "@/lib/mob-meter-domain";
-import { DuoOperationState } from "@/types/mob";
-
-const QUICK_NUDGES = [
-  "¡Vamos por el Bronce aunque sea!",
-  "¿Hacemos 15 min de foco a la par?",
-  "¡Gran ritmo hoy, seguimos sumando!",
-  "Yo arranco mi misión ahora, ¿te sumas?",
-];
+import { getDuoOperationTemplates, tr } from "@/lib/i18n";
+import { AppLocale, DuoOperationState } from "@/types/mob";
 
 export function hasSentRespectToday(
   respectSentTodayKeys: string[],
@@ -45,19 +39,33 @@ export function hasSentRespectToday(
 export function getRespectButtonLabel(
   sentToday: boolean,
   scope: "duo" | "crew",
-  rewardDelta: number = MOB_CHARGE_DELTAS.RESPECT_SALUTE
+  rewardDelta: number = MOB_CHARGE_DELTAS.RESPECT_SALUTE,
+  locale: AppLocale = "es"
 ): string {
   if (scope === "duo") {
-    return sentToday
-      ? "Respeto enviado hoy ✓"
-      : `¡Buen esfuerzo hoy! (+${rewardDelta}% MOB)`;
+    if (sentToday) {
+      return tr(locale, "Respeto enviado hoy ✓", "Respect sent today ✓");
+    }
+    return tr(
+      locale,
+      `¡Buen esfuerzo hoy! (+${rewardDelta}% MOB)`,
+      `Great effort today! (+${rewardDelta}% MOB)`
+    );
   }
-  return sentToday
-    ? "Respeto enviado ✓"
-    : `¡Buen esfuerzo! (+${rewardDelta}% MOB)`;
+  if (sentToday) {
+    return tr(locale, "Respeto enviado ✓", "Respect sent ✓");
+  }
+  return tr(
+    locale,
+    `¡Buen esfuerzo! (+${rewardDelta}% MOB)`,
+    `Nice fight! (+${rewardDelta}% MOB)`
+  );
 }
 
-export function getDuoOperationProgress(operation: DuoOperationState): {
+export function getDuoOperationProgress(
+  operation: DuoOperationState,
+  locale: AppLocale = "es"
+): {
   completedStages: number;
   totalStages: number;
   pct: number;
@@ -69,9 +77,14 @@ export function getDuoOperationProgress(operation: DuoOperationState): {
   const pct =
     totalStages === 0 ? 0 : Math.round((completedStages / totalStages) * 100);
   const allCompleted = totalStages > 0 && completedStages === totalStages;
-  const durationLabel = `${operation.durationDays} ${
-    operation.durationDays === 1 ? "día" : "días"
-  }`;
+  const durationLabel =
+    locale === "en"
+      ? `${operation.durationDays} ${
+          operation.durationDays === 1 ? "day" : "days"
+        }`
+      : `${operation.durationDays} ${
+          operation.durationDays === 1 ? "día" : "días"
+        }`;
 
   return {
     completedStages,
@@ -84,16 +97,17 @@ export function getDuoOperationProgress(operation: DuoOperationState): {
 
 export function getStageOwnerMeta(
   owner: "me" | "partner",
-  partnerName: string
+  partnerName: string,
+  locale: AppLocale = "es"
 ): {
   label: string;
   tone: "terracotta" | "sage";
 } {
   if (owner === "me") {
-    return { label: "Tú", tone: "terracotta" };
+    return { label: tr(locale, "Tú", "You"), tone: "terracotta" };
   }
   return {
-    label: partnerName.trim() || "Tu Dúo",
+    label: partnerName.trim() || tr(locale, "Tu Dúo", "Your Duo"),
     tone: "sage",
   };
 }
@@ -101,6 +115,7 @@ export function getStageOwnerMeta(
 export function BondsView() {
   const {
     state,
+    locale,
     todayKey,
     sendDuoNudge,
     simulatePartnerProgress,
@@ -115,6 +130,43 @@ export function BondsView() {
   const [editDuoOpen, setEditDuoOpen] = useState(false);
   const [partnerInput, setPartnerInput] = useState(state.duo.partnerName);
   const [friendName, setFriendName] = useState("");
+
+  const partnerInputId = useId();
+  const friendInputId = useId();
+
+  const quickNudges = useMemo(
+    () =>
+      locale === "en"
+        ? [
+            "Let's grab at least a Bronze today!",
+            "Up for a 15-min co-op focus block?",
+            "Solid pace today, let's keep building!",
+            "Starting my mission now—joining in?",
+          ]
+        : [
+            "¡Vamos por el Bronce aunque sea!",
+            "¿Hacemos 15 min de foco a la par?",
+            "¡Gran ritmo hoy, seguimos sumando!",
+            "Yo arranco mi misión ahora, ¿te sumás?",
+          ],
+    [locale]
+  );
+
+  const localizedTemplates = useMemo(
+    () =>
+      locale === "es"
+        ? DUO_OPERATION_TEMPLATES
+        : getDuoOperationTemplates(locale),
+    [locale]
+  );
+
+  const activeLocalizedOp = useMemo(
+    () =>
+      localizedTemplates.find(
+        (t) => t.id === state.duoOperation.templateId
+      ),
+    [localizedTemplates, state.duoOperation.templateId]
+  );
 
   const todayHabitsCount = state.habits.length;
   const todayLogsCount = state.habitLogs.filter((l) => l.date === todayKey).length;
@@ -135,7 +187,7 @@ export function BondsView() {
     "duo"
   );
 
-  const opProgress = getDuoOperationProgress(state.duoOperation);
+  const opProgress = getDuoOperationProgress(state.duoOperation, locale);
 
   const copyCode = async () => {
     try {
@@ -173,13 +225,13 @@ export function BondsView() {
     <div className="space-y-7">
       <div>
         <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-          Motivación Relacional (SDT)
+          {tr(locale, "Motivación Relacional (SDT)", "Relational Motivation (SDT)")}
         </span>
         <h1
           className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] mt-0.5"
           style={{ fontFamily: "var(--font-display), sans-serif" }}
         >
-          Tu Dúo y tu Crew
+          {tr(locale, "Tu Dúo y tu Crew", "Your Duo & Crew")}
         </h1>
       </div>
 
@@ -187,20 +239,32 @@ export function BondsView() {
       <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-2xl bg-[var(--accent-action-soft)] text-[var(--accent-action)] flex items-center justify-center">
+            <span className="w-10 h-10 rounded-2xl bg-[var(--accent-action-soft)] text-[var(--accent-action)] flex items-center justify-center shrink-0">
               <HeartHandshake className="w-5 h-5" />
             </span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-bold text-[var(--text-primary)]">
-                  Dúo con {state.duo.partnerName}
+                  {tr(
+                    locale,
+                    `Dúo con ${state.duo.partnerName}`,
+                    `Duo with ${state.duo.partnerName}`
+                  )}
                 </h2>
                 <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--accent-sage-soft)] text-[var(--accent-sage)] tabular-nums">
-                  {state.duo.duoSynergyDays} días en sincronía
+                  {tr(
+                    locale,
+                    `${state.duo.duoSynergyDays} días en sincronía`,
+                    `${state.duo.duoSynergyDays} days in sync`
+                  )}
                 </span>
               </div>
               <p className="text-xs text-[var(--text-secondary)]">
-                Objetivos sincronizados, rescate SOS y bonus cuando ambos avanzan.
+                {tr(
+                  locale,
+                  "Objetivos sincronizados, rescate SOS y bonus cuando ambos avanzan.",
+                  "Synced goals, SOS rescue, and co-op bonus when both move forward."
+                )}
               </p>
             </div>
           </div>
@@ -209,6 +273,11 @@ export function BondsView() {
             <button
               type="button"
               onClick={copyCode}
+              aria-label={tr(
+                locale,
+                `Copiar código de sala Dúo ${state.duo.inviteCode}`,
+                `Copy Duo room code ${state.duo.inviteCode}`
+              )}
               className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-semibold tabular-nums cursor-pointer hover:border-[var(--border-strong)]"
             >
               <span>{state.duo.inviteCode}</span>
@@ -226,7 +295,7 @@ export function BondsView() {
               }}
               className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] px-2 py-1.5 cursor-pointer"
             >
-              Configurar
+              {tr(locale, "Configurar", "Configure")}
             </button>
           </div>
         </div>
@@ -236,7 +305,8 @@ export function BondsView() {
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
             <div className="flex justify-between items-baseline">
               <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                Tú ({state.userName || "Jugador"})
+                {tr(locale, "Tú", "You")} (
+                {state.userName || tr(locale, "Jugador", "Player")})
               </span>
               <span className="text-xl font-bold tabular-nums">{myTodayPct}%</span>
             </div>
@@ -247,7 +317,11 @@ export function BondsView() {
               />
             </div>
             <div className="mt-2 text-[11px] text-[var(--text-tertiary)] tabular-nums">
-              Inercia personal: {state.momentum}%
+              {tr(
+                locale,
+                `Inercia personal: ${state.momentum}%`,
+                `Personal momentum: ${state.momentum}%`
+              )}
             </div>
           </div>
 
@@ -267,10 +341,16 @@ export function BondsView() {
               />
             </div>
             <div className="mt-2 flex items-center justify-between text-[11px] text-[var(--text-tertiary)] tabular-nums">
-              <span>Inercia: {state.duo.partnerMomentum}%</span>
+              <span>
+                {tr(
+                  locale,
+                  `Inercia: ${state.duo.partnerMomentum}%`,
+                  `Momentum: ${state.duo.partnerMomentum}%`
+                )}
+              </span>
               {state.duo.partnerMainMissionDone && (
                 <span className="text-[var(--accent-sage)] font-medium">
-                  Misión Principal lista
+                  {tr(locale, "Misión Principal lista", "Main Mission done")}
                 </span>
               )}
             </div>
@@ -289,8 +369,16 @@ export function BondsView() {
             <Sparkles className="w-4 h-4 text-[var(--accent-action)] shrink-0" />
             <span>
               {synergyBonusUnlocked
-                ? "¡Bonus de Sincronía Dúo activo! Ambos superaron el 50% del día."
-                : "Meta mutua: si ambos llegan al 50% hoy, desbloquean el Bonus de Sincronía."}
+                ? tr(
+                    locale,
+                    "¡Bonus de Sincronía Dúo activo! Ambos superaron el 50% del día.",
+                    "Duo Sync Bonus active! Both of you passed 50% today."
+                  )
+                : tr(
+                    locale,
+                    "Meta mutua: si ambos llegan al 50% hoy, desbloquean el Bonus de Sincronía.",
+                    "Shared goal: if both hit 50% today, you unlock the Duo Sync Bonus."
+                  )}
             </span>
           </div>
 
@@ -311,7 +399,14 @@ export function BondsView() {
               ) : (
                 <Award className="w-3.5 h-3.5 shrink-0" />
               )}
-              <span>{getRespectButtonLabel(duoRespectSent, "duo")}</span>
+              <span>
+                {getRespectButtonLabel(
+                  duoRespectSent,
+                  "duo",
+                  MOB_CHARGE_DELTAS.RESPECT_SALUTE,
+                  locale
+                )}
+              </span>
             </motion.button>
 
             <button
@@ -320,7 +415,13 @@ export function BondsView() {
               className="inline-flex items-center gap-1 rounded-lg bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--accent-action)] px-2.5 py-1.5 font-semibold text-[var(--text-primary)] cursor-pointer transition-colors"
             >
               <Zap className="w-3 h-3 text-[var(--accent-action)]" />
-              Simular avance de {state.duo.partnerName}
+              <span>
+                {tr(
+                  locale,
+                  `Simular avance de ${state.duo.partnerName}`,
+                  `Simulate ${state.duo.partnerName}'s progress`
+                )}
+              </span>
             </button>
           </div>
         </div>
@@ -331,19 +432,20 @@ export function BondsView() {
             <div className="flex items-center gap-2">
               <Target className="w-4 h-4 text-[var(--accent-action)] shrink-0" />
               <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                Operaciones en Dúo
+                {tr(locale, "Operaciones en Dúo", "Duo Operations")}
               </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold tabular-nums">
               <span className="px-2 py-0.5 rounded-full bg-[var(--bg-muted)] text-[var(--text-secondary)]">
-                {opProgress.completedStages}/{opProgress.totalStages} etapas
+                {opProgress.completedStages}/{opProgress.totalStages}{" "}
+                {tr(locale, "etapas", "stages")}
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-sage-soft)] text-[var(--accent-sage)]">
                 {state.duoOperation.completedCount}{" "}
                 {state.duoOperation.completedCount === 1
-                  ? "operación cerrada"
-                  : "operaciones cerradas"}
+                  ? tr(locale, "operación cerrada", "operation cleared")
+                  : tr(locale, "operaciones cerradas", "operations cleared")}
               </span>
             </div>
           </div>
@@ -351,10 +453,14 @@ export function BondsView() {
           {/* Compact Template Selector Pills */}
           <div
             role="group"
-            aria-label="Seleccionar plantilla de Operación en Dúo"
+            aria-label={tr(
+              locale,
+              "Seleccionar plantilla de Operación en Dúo",
+              "Select Duo Operation template"
+            )}
             className="flex flex-wrap gap-1.5"
           >
-            {DUO_OPERATION_TEMPLATES.map((tpl) => {
+            {localizedTemplates.map((tpl) => {
               const isSelected = tpl.id === state.duoOperation.templateId;
               return (
                 <button
@@ -382,20 +488,21 @@ export function BondsView() {
           <div className="space-y-2">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="text-base font-bold text-[var(--text-primary)]">
-                {state.duoOperation.title}
+                {activeLocalizedOp?.title ?? state.duoOperation.title}
               </h3>
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold tabular-nums">
                 <span className="px-2 py-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)]">
                   {opProgress.durationLabel}
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-[var(--accent-action-soft)] text-[var(--accent-action)]">
-                  +{state.duoOperation.rewardMobCharge}% MOB al cerrar
+                  +{state.duoOperation.rewardMobCharge}%{" "}
+                  {tr(locale, "MOB al cerrar", "MOB on clear")}
                 </span>
               </div>
             </div>
 
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              {state.duoOperation.subtitle}
+              {activeLocalizedOp?.subtitle ?? state.duoOperation.subtitle}
             </p>
 
             <div className="h-1.5 rounded-full bg-[var(--bg-muted)] overflow-hidden">
@@ -409,9 +516,13 @@ export function BondsView() {
           {/* Scannable Co-op Stages */}
           <div className="space-y-2">
             {state.duoOperation.stages.map((stage, index) => {
+              const localizedStage = activeLocalizedOp?.stages.find(
+                (s) => s.id === stage.id
+              );
               const ownerMeta = getStageOwnerMeta(
                 stage.owner,
-                state.duo.partnerName
+                state.duo.partnerName,
+                locale
               );
               const ownerBadgeClass =
                 ownerMeta.tone === "terracotta"
@@ -454,7 +565,7 @@ export function BondsView() {
                               : "text-[var(--text-primary)]"
                           }`}
                         >
-                          {stage.title}
+                          {localizedStage?.title ?? stage.title}
                         </span>
                         <span
                           className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${ownerBadgeClass}`}
@@ -471,13 +582,13 @@ export function BondsView() {
                         }`}
                       >
                         {stage.completed
-                          ? "Lista ✓"
+                          ? tr(locale, "Lista ✓", "Done ✓")
                           : `+${MOB_CHARGE_DELTAS.DUO_STAGE}% MOB`}
                       </span>
                     </div>
 
                     <p className="text-xs text-[var(--text-secondary)] mt-1">
-                      {stage.hint}
+                      {localizedStage?.hint ?? stage.hint}
                     </p>
                   </div>
                 </motion.button>
@@ -488,7 +599,11 @@ export function BondsView() {
           {opProgress.allCompleted && (
             <div className="rounded-xl border border-[var(--accent-sage)]/45 bg-[var(--accent-sage-soft)]/50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-[var(--accent-sage)]">
-                ¡Operación completada en equipo! +{state.duoOperation.rewardMobCharge}% MOB al cierre acreditado.
+                {tr(
+                  locale,
+                  `¡Operación completada en equipo! +${state.duoOperation.rewardMobCharge}% MOB al cierre acreditado.`,
+                  `Co-op operation cleared! +${state.duoOperation.rewardMobCharge}% MOB bonus credited.`
+                )}
               </span>
               <button
                 type="button"
@@ -498,7 +613,7 @@ export function BondsView() {
                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] hover:border-[var(--accent-action)] px-2.5 py-1 font-semibold text-[var(--text-primary)] cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3 text-[var(--accent-action)]" />
-                Nueva ronda
+                <span>{tr(locale, "Nueva ronda", "New round")}</span>
               </button>
             </div>
           )}
@@ -507,10 +622,14 @@ export function BondsView() {
         {/* One-Tap Quick Nudges */}
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] block mb-2">
-            Enviar toque en 1 clic (cero chat interminable)
+            {tr(
+              locale,
+              "Enviar toque en 1 clic (cero chat interminable)",
+              "Send 1-tap pulse (zero endless chat)"
+            )}
           </span>
           <div className="flex flex-wrap gap-2">
-            {QUICK_NUDGES.map((msg) => (
+            {quickNudges.map((msg) => (
               <motion.button
                 key={msg}
                 type="button"
@@ -518,8 +637,8 @@ export function BondsView() {
                 onClick={() => sendDuoNudge(msg)}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-action)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] cursor-pointer transition-colors"
               >
-                <Send className="w-3 h-3 text-[var(--accent-action)]" />
-                {msg}
+                <Send className="w-3 h-3 text-[var(--accent-action)] shrink-0" />
+                <span>{msg}</span>
               </motion.button>
             ))}
           </div>
@@ -535,7 +654,10 @@ export function BondsView() {
               >
                 <span>
                   <strong className="font-semibold">
-                    {n.from === "me" ? "Tú" : state.duo.partnerName}:
+                    {n.from === "me"
+                      ? tr(locale, "Tú", "You")
+                      : state.duo.partnerName}
+                    :
                   </strong>{" "}
                   <span className="text-[var(--text-secondary)]">{n.label}</span>
                 </span>
@@ -555,16 +677,28 @@ export function BondsView() {
                 Crew · {state.crewName}
               </h2>
               <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--accent-focus-soft)] text-[var(--accent-focus)]">
-                Espíritu Club de Mejora
+                {tr(
+                  locale,
+                  "Espíritu Club de Mejora",
+                  "Body Improvement Club Spirit"
+                )}
               </span>
             </div>
             <p className="text-xs font-medium text-[var(--text-primary)]">
-              Aquí se respeta cada gota de esfuerzo — incluso sostener el Bronce en un día pesado.
+              {tr(
+                locale,
+                "Aquí se respeta cada gota de esfuerzo — incluso sostener el Bronce en un día pesado.",
+                "Every drop of effort is respected here—even holding a Bronze on a heavy day."
+              )}
             </p>
             <p className="text-xs text-[var(--text-secondary)] flex items-center gap-1.5">
               <Lock className="w-3 h-3 text-[var(--accent-sage)] shrink-0" />
               <span>
-                Privacidad activa: tus amigos ven tu % y medallas, nunca tus tareas personales ni tus métricas corporales.
+                {tr(
+                  locale,
+                  "Privacidad activa: tus amigos ven tu % y medallas, nunca tus tareas personales, comidas ni tus métricas corporales.",
+                  "Privacy by default: friends see your % and medals—never your personal tasks, meals, or body metrics."
+                )}
               </span>
             </p>
           </div>
@@ -575,14 +709,25 @@ export function BondsView() {
           <div className="flex items-baseline justify-between gap-2">
             <div>
               <div className="text-xs font-bold uppercase tracking-wider text-[var(--accent-focus)]">
-                Reto Semanal Cooperativo
+                {tr(
+                  locale,
+                  "Reto Semanal Cooperativo",
+                  "Weekly Co-op Challenge"
+                )}
               </div>
               <div className="text-sm font-bold text-[var(--text-primary)] mt-0.5">
-                {state.crewChallenge.title}
+                {tr(
+                  locale,
+                  state.crewChallenge.title,
+                  state.crewChallenge.id === "chal-week-1"
+                    ? "Zero-Zeroes Operation"
+                    : state.crewChallenge.title
+                )}
               </div>
             </div>
             <span className="text-sm font-bold tabular-nums">
-              {state.crewChallenge.currentMedals}/{state.crewChallenge.targetMedals} medallas
+              {state.crewChallenge.currentMedals}/{state.crewChallenge.targetMedals}{" "}
+              {tr(locale, "medallas", "medals")}
             </span>
           </div>
 
@@ -593,7 +738,11 @@ export function BondsView() {
             />
           </div>
           <p className="text-xs text-[var(--text-secondary)] mt-2">
-            {state.crewChallenge.subtitle} · Quedan {state.crewChallenge.daysRemaining} días.
+            {tr(
+              locale,
+              `${state.crewChallenge.subtitle} · Quedan ${state.crewChallenge.daysRemaining} días.`,
+              `Collect ${state.crewChallenge.targetMedals} medals (Bronze or higher) across the Crew this week · ${state.crewChallenge.daysRemaining} days left.`
+            )}
           </p>
         </div>
 
@@ -620,7 +769,11 @@ export function BondsView() {
                       <div>
                         <div className="text-sm font-semibold">{m.name}</div>
                         <div className="text-[11px] text-[var(--text-tertiary)] tabular-nums">
-                          Inercia {m.momentum}%
+                          {tr(
+                            locale,
+                            `Inercia ${m.momentum}%`,
+                            `Momentum ${m.momentum}%`
+                          )}
                         </div>
                       </div>
                     </div>
@@ -638,10 +791,10 @@ export function BondsView() {
                       B·{m.medalsThisWeek.bronze}
                     </span>
                     <span className="text-[var(--medal-silver)] font-semibold">
-                      P·{m.medalsThisWeek.silver}
+                      {tr(locale, "P", "S")}·{m.medalsThisWeek.silver}
                     </span>
                     <span className="text-[var(--medal-gold)] font-semibold">
-                      O·{m.medalsThisWeek.gold}
+                      {tr(locale, "O", "G")}·{m.medalsThisWeek.gold}
                     </span>
                   </div>
                 </div>
@@ -662,7 +815,14 @@ export function BondsView() {
                   ) : (
                     <Award className="w-3.5 h-3.5 text-[var(--accent-action)] shrink-0" />
                   )}
-                  <span>{getRespectButtonLabel(memberRespectSent, "crew")}</span>
+                  <span>
+                    {getRespectButtonLabel(
+                      memberRespectSent,
+                      "crew",
+                      MOB_CHARGE_DELTAS.RESPECT_SALUTE,
+                      locale
+                    )}
+                  </span>
                 </motion.button>
               </div>
             );
@@ -670,12 +830,24 @@ export function BondsView() {
         </div>
 
         {/* Quick Invite Friend to Crew */}
-        <form onSubmit={handleAddFriend} className="flex flex-wrap sm:flex-nowrap gap-2">
+        <form
+          onSubmit={handleAddFriend}
+          className="flex flex-wrap sm:flex-nowrap gap-2"
+        >
+          <label htmlFor={friendInputId} className="sr-only">
+            {tr(locale, "Nombre del amigo para invitar a la Crew", "Friend name to invite to Crew")}
+          </label>
           <input
+            id={friendInputId}
+            name="friendName"
             type="text"
             value={friendName}
             onChange={(e) => setFriendName(e.target.value)}
-            placeholder="Sumar amigo a la Crew (ej. Valen)..."
+            placeholder={tr(
+              locale,
+              "Sumar amigo a la Crew (ej. Valen)...",
+              "Add friend to Crew (e.g. Valen)..."
+            )}
             className="min-w-0 flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs text-[var(--text-primary)]"
           />
           <button
@@ -683,7 +855,7 @@ export function BondsView() {
             className="shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-action)] px-3.5 py-2 text-xs font-semibold cursor-pointer"
           >
             <UserPlus className="w-3.5 h-3.5 text-[var(--accent-action)] shrink-0" />
-            <span>Invitar</span>
+            <span>{tr(locale, "Invitar", "Invite")}</span>
           </button>
         </form>
       </section>
@@ -691,15 +863,28 @@ export function BondsView() {
       <ModalDialog
         open={editDuoOpen}
         onClose={() => setEditDuoOpen(false)}
-        title="Configurar Vínculo Dúo"
-        subtitle="Personaliza el nombre de tu pareja o compañero principal"
+        title={tr(locale, "Configurar Vínculo Dúo", "Configure Duo Bond")}
+        subtitle={tr(
+          locale,
+          "Personaliza el nombre de tu pareja o compañero principal",
+          "Customize your partner or main co-op buddy's name"
+        )}
       >
         <form onSubmit={handleSavePartner} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-[var(--text-secondary)] mb-1">
-              Nombre de tu compañero/a Dúo
+            <label
+              htmlFor={partnerInputId}
+              className="block text-xs font-semibold text-[var(--text-secondary)] mb-1"
+            >
+              {tr(
+                locale,
+                "Nombre de tu compañero/a Dúo",
+                "Your Duo partner's name"
+              )}
             </label>
             <input
+              id={partnerInputId}
+              name="partnerName"
               type="text"
               value={partnerInput}
               onChange={(e) => setPartnerInput(e.target.value)}
@@ -712,13 +897,13 @@ export function BondsView() {
               onClick={() => setEditDuoOpen(false)}
               className="px-4 py-2 text-xs font-medium text-[var(--text-secondary)] cursor-pointer"
             >
-              Cancelar
+              {tr(locale, "Cancelar", "Cancel")}
             </button>
             <button
               type="submit"
               className="rounded-xl bg-[var(--accent-action)] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
             >
-              Guardar vínculo
+              {tr(locale, "Guardar vínculo", "Save bond")}
             </button>
           </div>
         </form>

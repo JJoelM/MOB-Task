@@ -14,7 +14,7 @@ import {
   Trash2,
   TrendingUp,
 } from "lucide-react";
-import { GymExercise, GymMuscleGroup } from "@/types/mob";
+import { AppLocale, GymExercise, GymMuscleGroup } from "@/types/mob";
 import { useMob } from "@/context/MobContext";
 import {
   calculateEpley1Rm,
@@ -26,16 +26,65 @@ import {
   GYM_QUICK_PACKS,
   MUSCLE_GROUP_META,
 } from "@/lib/gym-templates";
-import { formatHumanDate } from "@/lib/templates";
+import { formatLocalizedDate, tr } from "@/lib/i18n";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 
 const MUSCLE_ORDER: GymMuscleGroup[] = ["push", "pull", "legs", "core"];
 
-const QUICK_CUSTOM_SUGGESTIONS: Record<GymMuscleGroup, string[]> = {
-  push: ["Press Inclinado Mancuernas", "Fondos en Paralelas", "Elevaciones Laterales"],
+const SEED_EXERCISE_EN_NAMES: Record<string, string> = {
+  "ex-bench": "Barbell Bench Press",
+  "ex-squat": "Back Squat",
+  "ex-rdl": "Romanian Deadlift",
+  "ex-pullup": "Pull-Ups / Lat Pulldown",
+  "ex-ohp": "Overhead Press",
+  "ex-row": "Barbell Row",
+  "ex-hip": "Barbell Hip Thrust",
+  "ex-curl": "Bicep Curl",
+};
+
+function getLocalizedExerciseName(ex: GymExercise, locale: AppLocale): string {
+  if (locale === "en" && SEED_EXERCISE_EN_NAMES[ex.id]) {
+    return SEED_EXERCISE_EN_NAMES[ex.id];
+  }
+  return ex.name;
+}
+
+function getLocalizedMuscleMeta(
+  group: GymMuscleGroup,
+  locale: AppLocale
+): { label: string; shortHint: string } {
+  if (locale === "es") return MUSCLE_GROUP_META[group];
+  const enMap: Record<GymMuscleGroup, { label: string; shortHint: string }> = {
+    push: { label: "Push", shortHint: "Chest, shoulders & triceps" },
+    pull: { label: "Pull", shortHint: "Back, rear delts & biceps" },
+    legs: { label: "Legs", shortHint: "Quads, glutes, hamstrings & calves" },
+    core: { label: "Core", shortHint: "Trunk stability & abs" },
+  };
+  return enMap[group];
+}
+
+function getLocalizedPackLabel(packId: string, fallback: string, locale: AppLocale): string {
+  if (locale === "es") return fallback;
+  const enMap: Record<string, string> = {
+    "pack-upper": "Upper Body",
+    "pack-lower": "Lower Body",
+    "pack-full": "Full Body Basics",
+  };
+  return enMap[packId] ?? fallback;
+}
+
+const QUICK_CUSTOM_SUGGESTIONS_ES: Record<GymMuscleGroup, string[]> = {
+  push: ["Press Inclinado Mancuernas", "Fondos en Paralelas", "Vuelos Laterales"],
   pull: ["Jalón al Pecho", "Remo en Polea Baja", "Face Pull"],
-  legs: ["Prensa de Piernas", "Zancadas Búlgaras", "Elevación de Gemelos"],
+  legs: ["Prensa de Piernas", "Estocadas Búlgaras", "Elevación de Gemelos"],
   core: ["Plancha con Lastre", "Rueda Abdominal", "Elevación de Piernas"],
+};
+
+const QUICK_CUSTOM_SUGGESTIONS_EN: Record<GymMuscleGroup, string[]> = {
+  push: ["Incline Dumbbell Press", "Parallel Bar Dips", "Lateral Raises"],
+  pull: ["Lat Pulldown", "Seated Cable Row", "Face Pull"],
+  legs: ["Leg Press", "Bulgarian Split Squat", "Standing Calf Raise"],
+  core: ["Weighted Plank", "Ab Wheel Rollout", "Hanging Leg Raise"],
 };
 
 function formatNumberClean(val: number): string {
@@ -43,7 +92,8 @@ function formatNumberClean(val: number): string {
 }
 
 export function GymStrengthSection() {
-  const { state, todayKey, logGymSet, deleteGymSet, addGymExercise } = useMob();
+  const { state, locale, todayKey, logGymSet, deleteGymSet, addGymExercise } =
+    useMob();
 
   const initialExerciseId = state.gymExercises[0]?.id ?? "";
   const [selectedExerciseId, setSelectedExerciseId] =
@@ -53,7 +103,6 @@ export function GymStrengthSection() {
   const [activePackId, setActivePackId] = useState<string | null>(null);
   const [historyScope, setHistoryScope] = useState<"selected" | "all">("selected");
 
-  // Raw string inputs for smooth mobile decimal/numeric typing without cursor jumps
   const [weightStr, setWeightStr] = useState<string>(() => {
     const { lastSet } = getExerciseBestAndLast(state.gymSets, initialExerciseId);
     return lastSet ? String(lastSet.weightKg) : "20";
@@ -64,7 +113,6 @@ export function GymStrengthSection() {
   });
   const [inputError, setInputError] = useState<string | null>(null);
 
-  // Add custom exercise modal state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newExName, setNewExName] = useState("");
   const [newExMuscle, setNewExMuscle] = useState<GymMuscleGroup>("push");
@@ -87,7 +135,6 @@ export function GymStrengthSection() {
     setRepsStr(lastSet ? String(lastSet.reps) : "8");
   };
 
-  // Filtered exercises based on muscle group or quick pack
   const filteredExercises = useMemo(() => {
     if (activePackId) {
       const pack = GYM_QUICK_PACKS.find((p) => p.id === activePackId);
@@ -111,12 +158,8 @@ export function GymStrengthSection() {
     );
   }, [state.gymExercises, filteredExercises, selectedExerciseId]);
 
-  // Pre-compute best & last per exercise for fast 1-second card scanning
   const summariesByExercise = useMemo(() => {
-    const map: Record<
-      string,
-      ReturnType<typeof getExerciseBestAndLast>
-    > = {};
+    const map: Record<string, ReturnType<typeof getExerciseBestAndLast>> = {};
     for (const ex of state.gymExercises) {
       map[ex.id] = getExerciseBestAndLast(state.gymSets, ex.id);
     }
@@ -160,7 +203,6 @@ export function GymStrengthSection() {
     [preview1Rm, exerciseSets]
   );
 
-  // Recent sets sorted newest first
   const recentSets = useMemo(() => {
     const source =
       historyScope === "selected" && selectedExercise
@@ -241,7 +283,13 @@ export function GymStrengthSection() {
     if (!selectedExercise) return;
 
     if (parsedWeight <= 0 || parsedReps < 1) {
-      setInputError("Ingresa un peso mayor a 0 kg y al menos 1 repetición.");
+      setInputError(
+        tr(
+          locale,
+          "Ingresa un peso mayor a 0 kg y al menos 1 repetición.",
+          "Enter a weight greater than 0 kg and at least 1 rep."
+        )
+      );
       weightInputRef.current?.focus();
       return;
     }
@@ -288,7 +336,13 @@ export function GymStrengthSection() {
     e.preventDefault();
     const trimmed = newExName.trim();
     if (trimmed.length < 2) {
-      setNewExError("Escribe al menos 2 caracteres para identificar el ejercicio.");
+      setNewExError(
+        tr(
+          locale,
+          "Escribe al menos 2 caracteres para identificar el ejercicio.",
+          "Enter at least 2 characters to name the exercise."
+        )
+      );
       newExInputRef.current?.focus();
       return;
     }
@@ -303,19 +357,30 @@ export function GymStrengthSection() {
     selectExerciseWithDefaults(created.id);
   };
 
+  const quickSuggestions =
+    locale === "en" ? QUICK_CUSTOM_SUGGESTIONS_EN : QUICK_CUSTOM_SUGGESTIONS_ES;
+
   return (
     <div className="space-y-5">
       {/* Top Header + Session Counter */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-            Registro en 3 segundos · Epley 1RM
+            {tr(
+              locale,
+              "Registro en 3 segundos · Epley 1RM",
+              "3-Second Logger · Epley 1RM"
+            )}
           </span>
           <h2
             className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)] mt-0.5"
             style={{ fontFamily: "var(--font-display), sans-serif" }}
           >
-            Fuerza y Cargas Progresivas
+            {tr(
+              locale,
+              "Fuerza y Cargas Progresivas",
+              "Strength & Progressive Overload"
+            )}
           </h2>
         </div>
 
@@ -324,7 +389,9 @@ export function GymStrengthSection() {
             className="w-4 h-4 text-[var(--accent-sage)]"
             aria-hidden="true"
           />
-          <span className="text-xs text-[var(--text-secondary)]">Series hoy:</span>
+          <span className="text-xs text-[var(--text-secondary)]">
+            {tr(locale, "Series hoy:", "Sets today:")}
+          </span>
           <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
             {todaySetsCount}
           </span>
@@ -336,7 +403,11 @@ export function GymStrengthSection() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div
             role="group"
-            aria-label="Filtrar ejercicios por grupo muscular"
+            aria-label={tr(
+              locale,
+              "Filtrar ejercicios por grupo muscular",
+              "Filter exercises by muscle group"
+            )}
             className="flex flex-wrap items-center gap-1.5"
           >
             <button
@@ -349,7 +420,7 @@ export function GymStrengthSection() {
                   : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
               }`}
             >
-              Todos
+              {tr(locale, "Todos", "All")}
             </button>
 
             {MUSCLE_ORDER.map((group) => {
@@ -366,7 +437,7 @@ export function GymStrengthSection() {
                       : "border-[var(--border-subtle)] bg-[var(--bg-card)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                   }`}
                 >
-                  {MUSCLE_GROUP_META[group].label}
+                  {getLocalizedMuscleMeta(group, locale).label}
                 </button>
               );
             })}
@@ -378,14 +449,14 @@ export function GymStrengthSection() {
             className="min-h-10 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-action)] hover:text-[var(--accent-action)] transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Nuevo ejercicio</span>
+            <span>{tr(locale, "Nuevo ejercicio", "New exercise")}</span>
           </button>
         </div>
 
-        {/* Optional Quick Session Packs (zero rigid routine setup required) */}
+        {/* Optional Quick Session Packs */}
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-[11px] font-medium text-[var(--text-tertiary)] mr-1">
-            Packs rápidos:
+            {tr(locale, "Packs rápidos:", "Quick packs:")}
           </span>
           {GYM_QUICK_PACKS.map((pack) => {
             const active = activePackId === pack.id;
@@ -401,7 +472,7 @@ export function GymStrengthSection() {
                     : "border-[var(--border-subtle)] bg-[var(--bg-muted)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                {pack.label}
+                {getLocalizedPackLabel(pack.id, pack.label, locale)}
               </button>
             );
           })}
@@ -412,14 +483,26 @@ export function GymStrengthSection() {
       {filteredExercises.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-card)] p-5 text-center space-y-2.5">
           <p className="text-sm font-medium text-[var(--text-primary)]">
-            Aún no hay ejercicios registrados en{" "}
-            {muscleFilter !== "all"
-              ? MUSCLE_GROUP_META[muscleFilter].label
-              : "este filtro"}
-            .
+            {tr(
+              locale,
+              `Aún no hay ejercicios registrados en ${
+                muscleFilter !== "all"
+                  ? getLocalizedMuscleMeta(muscleFilter, locale).label
+                  : "este filtro"
+              }.`,
+              `No exercises registered in ${
+                muscleFilter !== "all"
+                  ? getLocalizedMuscleMeta(muscleFilter, locale).label
+                  : "this filter"
+              } yet.`
+            )}
           </p>
           <p className="text-xs text-[var(--text-secondary)]">
-            Añade el tuyo en 2 toques para empezar a seguir tus marcas.
+            {tr(
+              locale,
+              "Añade el tuyo en 2 toques para empezar a seguir tus marcas.",
+              "Add yours in 2 taps to start tracking your lifts."
+            )}
           </p>
           <button
             type="button"
@@ -431,13 +514,17 @@ export function GymStrengthSection() {
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--accent-action)] text-white text-xs font-semibold cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            Crear ejercicio ahora
+            <span>{tr(locale, "Crear ejercicio ahora", "Create exercise now")}</span>
           </button>
         </div>
       ) : (
         <div
           role="group"
-          aria-label="Seleccionar ejercicio activo"
+          aria-label={tr(
+            locale,
+            "Seleccionar ejercicio activo",
+            "Select active exercise"
+          )}
           className="grid grid-cols-2 sm:grid-cols-4 gap-2"
         >
           {filteredExercises.map((ex) => {
@@ -460,24 +547,24 @@ export function GymStrengthSection() {
               >
                 <div className="flex items-start justify-between gap-1.5 w-full">
                   <span className="text-xs font-bold text-[var(--text-primary)] leading-snug line-clamp-2">
-                    {ex.name}
+                    {getLocalizedExerciseName(ex, locale)}
                   </span>
                   <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[var(--bg-muted)] text-[var(--text-secondary)] shrink-0">
-                    {MUSCLE_GROUP_META[ex.muscleGroup].label}
+                    {getLocalizedMuscleMeta(ex.muscleGroup, locale).label}
                   </span>
                 </div>
 
                 <div className="text-[11px] tabular-nums">
                   {last ? (
                     <span className="font-semibold text-[var(--text-secondary)]">
-                      Última:{" "}
+                      {tr(locale, "Última:", "Last:")}{" "}
                       <strong className="text-[var(--text-primary)]">
                         {formatNumberClean(last.weightKg)} kg × {last.reps}
                       </strong>
                     </span>
                   ) : (
                     <span className="text-[var(--text-tertiary)]">
-                      Sin marca aún
+                      {tr(locale, "Sin marca aún", "No sets yet")}
                     </span>
                   )}
                 </div>
@@ -497,10 +584,16 @@ export function GymStrengthSection() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-sage)]">
-                  Panel Táctil de Serie Activa
+                  {tr(
+                    locale,
+                    "Panel Táctil de Serie Activa",
+                    "Active Set Tactile Logger"
+                  )}
                 </span>
                 <span className="text-[11px] text-[var(--text-tertiary)]">
-                  · {MUSCLE_GROUP_META[selectedExercise.muscleGroup].label}
+                  ·{" "}
+                  {getLocalizedMuscleMeta(selectedExercise.muscleGroup, locale)
+                    .label}
                 </span>
               </div>
               <h3
@@ -508,7 +601,7 @@ export function GymStrengthSection() {
                 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] mt-0.5"
                 style={{ fontFamily: "var(--font-display), sans-serif" }}
               >
-                {selectedExercise.name}
+                {getLocalizedExerciseName(selectedExercise, locale)}
               </h3>
             </div>
 
@@ -516,20 +609,20 @@ export function GymStrengthSection() {
             <div className="w-full sm:w-auto grid grid-cols-2 sm:flex items-center gap-2 sm:gap-3">
               <div className="min-w-0 rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] px-3 py-1.5">
                 <div className="text-[10px] uppercase tracking-wide text-[var(--text-secondary)] truncate">
-                  Última serie
+                  {tr(locale, "Última serie", "Last set")}
                 </div>
                 <div className="text-sm font-bold tabular-nums text-[var(--text-primary)] truncate">
                   {activeSummary.lastSet
                     ? `${formatNumberClean(activeSummary.lastSet.weightKg)} kg × ${
                         activeSummary.lastSet.reps
                       }`
-                    : "Sin marca"}
+                    : tr(locale, "Sin marca", "None")}
                 </div>
               </div>
 
               <div className="min-w-0 rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] px-3 py-1.5">
                 <div className="text-[10px] uppercase tracking-wide text-[var(--text-secondary)] truncate">
-                  Mejor 1RM
+                  {tr(locale, "Mejor 1RM", "Best 1RM")}
                 </div>
                 <div className="text-sm font-bold tabular-nums text-[var(--medal-gold)] truncate">
                   {activeSummary.best1RmSet
@@ -556,14 +649,18 @@ export function GymStrengthSection() {
                   htmlFor={weightInputId}
                   className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
                 >
-                  Peso (kg)
+                  {tr(locale, "Peso (kg)", "Weight (kg)")}
                 </label>
                 <div className="flex items-center gap-2">
                   <motion.button
                     type="button"
                     whileTap={{ scale: 0.93 }}
                     onClick={() => adjustWeight(-2.5)}
-                    aria-label="Restar 2.5 kilogramos"
+                    aria-label={tr(
+                      locale,
+                      "Restar 2.5 kilogramos",
+                      "Subtract 2.5 kilograms"
+                    )}
                     className="min-h-12 min-w-14 px-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] text-sm font-bold tabular-nums text-[var(--text-primary)] hover:bg-[var(--bg-muted)] transition-colors cursor-pointer"
                   >
                     -2.5
@@ -598,7 +695,11 @@ export function GymStrengthSection() {
                     type="button"
                     whileTap={{ scale: 0.93 }}
                     onClick={() => adjustWeight(2.5)}
-                    aria-label="Sumar 2.5 kilogramos"
+                    aria-label={tr(
+                      locale,
+                      "Sumar 2.5 kilogramos",
+                      "Add 2.5 kilograms"
+                    )}
                     className="min-h-12 min-w-14 px-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] text-sm font-bold tabular-nums text-[var(--text-primary)] hover:bg-[var(--bg-muted)] transition-colors cursor-pointer"
                   >
                     +2.5
@@ -612,14 +713,18 @@ export function GymStrengthSection() {
                   htmlFor={repsInputId}
                   className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
                 >
-                  Repeticiones
+                  {tr(locale, "Repeticiones", "Repetitions")}
                 </label>
                 <div className="flex items-center gap-2">
                   <motion.button
                     type="button"
                     whileTap={{ scale: 0.93 }}
                     onClick={() => adjustReps(-1)}
-                    aria-label="Restar 1 repetición"
+                    aria-label={tr(
+                      locale,
+                      "Restar 1 repetición",
+                      "Subtract 1 repetition"
+                    )}
                     className="min-h-12 min-w-14 px-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] text-sm font-bold tabular-nums text-[var(--text-primary)] hover:bg-[var(--bg-muted)] transition-colors cursor-pointer flex items-center justify-center gap-0.5"
                   >
                     <Minus className="w-3.5 h-3.5" aria-hidden="true" />1
@@ -650,7 +755,11 @@ export function GymStrengthSection() {
                     type="button"
                     whileTap={{ scale: 0.93 }}
                     onClick={() => adjustReps(1)}
-                    aria-label="Sumar 1 repetición"
+                    aria-label={tr(
+                      locale,
+                      "Sumar 1 repetición",
+                      "Add 1 repetition"
+                    )}
                     className="min-h-12 min-w-14 px-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] text-sm font-bold tabular-nums text-[var(--text-primary)] hover:bg-[var(--bg-muted)] transition-colors cursor-pointer flex items-center justify-center gap-0.5"
                   >
                     <Plus className="w-3.5 h-3.5" aria-hidden="true" />1
@@ -676,8 +785,9 @@ export function GymStrengthSection() {
                   aria-hidden="true"
                 />
                 <span>
-                  1RM est.:{" "}
-                  <strong>{preview1Rm.toFixed(1)} kg</strong> · Volumen:{" "}
+                  {tr(locale, "1RM est.:", "Est. 1RM:")}{" "}
+                  <strong>{preview1Rm.toFixed(1)} kg</strong> ·{" "}
+                  {tr(locale, "Volumen:", "Volume:")}{" "}
                   <strong>{formatNumberClean(previewVolume)} kg</strong>
                 </span>
               </div>
@@ -695,7 +805,13 @@ export function GymStrengthSection() {
                     style={{ backgroundColor: "var(--medal-gold)" }}
                   >
                     <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    ¡Supera tu récord actual (Nuevo PR)!
+                    <span>
+                      {tr(
+                        locale,
+                        "¡Supera tu récord actual (Nuevo PR)!",
+                        "Beats your current record (New PR)!"
+                      )}
+                    </span>
                   </motion.span>
                 )}
               </AnimatePresence>
@@ -716,7 +832,8 @@ export function GymStrengthSection() {
                       aria-hidden="true"
                     />
                     <span>
-                      Repetir última ({formatNumberClean(activeSummary.lastSet.weightKg)} kg ×{" "}
+                      {tr(locale, "Repetir última", "Repeat last")} (
+                      {formatNumberClean(activeSummary.lastSet.weightKg)} kg ×{" "}
                       {activeSummary.lastSet.reps})
                     </span>
                   </motion.button>
@@ -735,13 +852,17 @@ export function GymStrengthSection() {
                   }}
                 >
                   <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Registrar Serie</span>
+                  <span>{tr(locale, "Registrar Serie", "Log Set")}</span>
                 </motion.button>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                 <span className="text-[11px] text-[var(--text-secondary)]">
-                  +6 XP Fuerza (+14 XP si es PR) · Inercia positiva sin fricción
+                  {tr(
+                    locale,
+                    "+6 XP Fuerza (+14 XP si es PR) · Inercia positiva sin fricción",
+                    "+6 Strength XP (+14 XP on PR) · Frictionless positive momentum"
+                  )}
                 </span>
 
                 <motion.button
@@ -751,7 +872,9 @@ export function GymStrengthSection() {
                   className="min-h-9 inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-sage)]/50 bg-[var(--accent-sage-soft)] px-3 py-1.5 text-xs font-bold text-[var(--accent-sage)] hover:border-[var(--accent-sage)] transition-colors cursor-pointer tabular-nums"
                 >
                   <Flame className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>+2.5 kg y Registrar</span>
+                  <span>
+                    {tr(locale, "+2.5 kg y Registrar", "+2.5 kg & Log")}
+                  </span>
                 </motion.button>
               </div>
             </div>
@@ -764,16 +887,24 @@ export function GymStrengthSection() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-[var(--text-primary)]">
-              Series recientes
+              {tr(locale, "Series recientes", "Recent sets")}
             </h3>
             <p className="text-xs text-[var(--text-secondary)]">
-              Historial rápido con opción de deshacer al instante
+              {tr(
+                locale,
+                "Historial rápido con opción de deshacer al instante",
+                "Quick log history with instant undo"
+              )}
             </p>
           </div>
 
           <div
             role="group"
-            aria-label="Alcance de series recientes"
+            aria-label={tr(
+              locale,
+              "Alcance de series recientes",
+              "Recent sets filter"
+            )}
             className="inline-flex rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-0.5 text-xs"
           >
             <button
@@ -786,7 +917,7 @@ export function GymStrengthSection() {
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
-              Este ejercicio ({exerciseSets.length})
+              {tr(locale, "Este ejercicio", "This lift")} ({exerciseSets.length})
             </button>
             <button
               type="button"
@@ -798,16 +929,18 @@ export function GymStrengthSection() {
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
-              Todas ({state.gymSets.length})
+              {tr(locale, "Todas", "All")} ({state.gymSets.length})
             </button>
           </div>
         </div>
 
         {recentSets.length === 0 ? (
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 text-center text-xs text-[var(--text-secondary)]">
-            Aún no hay series registradas aquí. Usa{" "}
-            <strong className="text-[var(--text-primary)]">Registrar Serie</strong>{" "}
-            arriba para guardar tu primera marca.
+            {tr(
+              locale,
+              "Aún no hay series registradas aquí. Usa Registrar Serie arriba para guardar tu primera marca.",
+              "No sets logged here yet. Use Log Set above to record your first mark."
+            )}
           </div>
         ) : (
           <ul role="list" className="space-y-2">
@@ -815,9 +948,13 @@ export function GymStrengthSection() {
               const exObj = state.gymExercises.find(
                 (e) => e.id === set.exerciseId
               );
-              const exLabel = exObj?.name ?? "Ejercicio";
+              const exLabel = exObj
+                ? getLocalizedExerciseName(exObj, locale)
+                : tr(locale, "Ejercicio", "Exercise");
               const humanDate =
-                set.date === todayKey ? "Hoy" : formatHumanDate(set.date);
+                set.date === todayKey
+                  ? tr(locale, "Hoy", "Today")
+                  : formatLocalizedDate(set.date, locale);
 
               return (
                 <li
@@ -840,7 +977,8 @@ export function GymStrengthSection() {
                     </span>
 
                     <span className="text-xs tabular-nums text-[var(--text-secondary)]">
-                      1RM est. {set.estimated1RmKg.toFixed(1)} kg
+                      {tr(locale, "1RM est.", "Est. 1RM")}{" "}
+                      {set.estimated1RmKg.toFixed(1)} kg
                     </span>
 
                     {set.isPr && (
@@ -857,9 +995,15 @@ export function GymStrengthSection() {
                   <button
                     type="button"
                     onClick={() => deleteGymSet(set.id)}
-                    aria-label={`Eliminar serie de ${exLabel}: ${formatNumberClean(
-                      set.weightKg
-                    )} kg por ${set.reps} repeticiones (${humanDate})`}
+                    aria-label={tr(
+                      locale,
+                      `Eliminar serie de ${exLabel}: ${formatNumberClean(
+                        set.weightKg
+                      )} kg por ${set.reps} repeticiones (${humanDate})`,
+                      `Delete set of ${exLabel}: ${formatNumberClean(
+                        set.weightKg
+                      )} kg for ${set.reps} reps (${humanDate})`
+                    )}
                     className="p-2 rounded-xl text-[var(--text-tertiary)] hover:text-[var(--accent-action)] hover:bg-[var(--bg-muted)] transition-colors cursor-pointer shrink-0"
                   >
                     <Trash2 className="w-4 h-4" aria-hidden="true" />
@@ -875,8 +1019,16 @@ export function GymStrengthSection() {
       <ModalDialog
         open={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
-        title="Nuevo ejercicio de fuerza"
-        subtitle="Elige patrón muscular y nombre para registrar series al instante."
+        title={tr(
+          locale,
+          "Nuevo ejercicio de fuerza",
+          "New strength exercise"
+        )}
+        subtitle={tr(
+          locale,
+          "Elige patrón muscular y nombre para registrar series al instante.",
+          "Choose muscle pattern and name to log sets right away."
+        )}
       >
         <form
           method="POST"
@@ -887,12 +1039,13 @@ export function GymStrengthSection() {
         >
           <fieldset className="space-y-2">
             <legend className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Grupo muscular
+              {tr(locale, "Grupo muscular", "Muscle group")}
             </legend>
             <div className="grid grid-cols-2 gap-2 pt-1">
               {MUSCLE_ORDER.map((group) => {
                 const radioId = `muscle-radio-${group}`;
                 const selected = newExMuscle === group;
+                const mMeta = getLocalizedMuscleMeta(group, locale);
                 return (
                   <div key={group} className="relative">
                     <input
@@ -913,10 +1066,10 @@ export function GymStrengthSection() {
                       }`}
                     >
                       <span className="text-xs font-bold text-[var(--text-primary)]">
-                        {MUSCLE_GROUP_META[group].label}
+                        {mMeta.label}
                       </span>
                       <span className="text-[11px] text-[var(--text-secondary)]">
-                        {MUSCLE_GROUP_META[group].shortHint}
+                        {mMeta.shortHint}
                       </span>
                     </label>
                   </div>
@@ -930,7 +1083,8 @@ export function GymStrengthSection() {
               htmlFor={newExNameId}
               className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
             >
-              Nombre del ejercicio <span aria-hidden="true">*</span>
+              {tr(locale, "Nombre del ejercicio", "Exercise name")}{" "}
+              <span aria-hidden="true">*</span>
             </label>
             <input
               ref={newExInputRef}
@@ -949,11 +1103,19 @@ export function GymStrengthSection() {
               onBlur={() => {
                 if (newExName.length > 0 && newExName.trim().length < 2) {
                   setNewExError(
-                    "Escribe al menos 2 caracteres para identificar el ejercicio."
+                    tr(
+                      locale,
+                      "Escribe al menos 2 caracteres para identificar el ejercicio.",
+                      "Enter at least 2 characters to name the exercise."
+                    )
                   );
                 }
               }}
-              placeholder="Ej. Prensa inclinada, Plancha..."
+              placeholder={tr(
+                locale,
+                "Ej. Prensa inclinada, Plancha...",
+                "E.g. Incline Leg Press, Plank..."
+              )}
               className="min-h-12 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 text-base text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
               style={{ fontSize: "max(1rem, 1em)" }}
             />
@@ -967,9 +1129,8 @@ export function GymStrengthSection() {
               </p>
             )}
 
-            {/* Quick 1-tap preset chips */}
             <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              {QUICK_CUSTOM_SUGGESTIONS[newExMuscle].map((suggestion) => (
+              {quickSuggestions[newExMuscle].map((suggestion) => (
                 <button
                   key={suggestion}
                   type="button"
@@ -991,13 +1152,13 @@ export function GymStrengthSection() {
               onClick={() => setIsAddModalOpen(false)}
               className="min-h-11 px-4 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              Cancelar
+              {tr(locale, "Cancelar", "Cancel")}
             </button>
             <button
               type="submit"
               className="min-h-11 px-5 rounded-xl bg-[var(--accent-action)] text-white text-xs font-bold hover:opacity-95 cursor-pointer"
             >
-              Guardar y seleccionar
+              {tr(locale, "Guardar y seleccionar", "Save & select")}
             </button>
           </div>
         </form>
