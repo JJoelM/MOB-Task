@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { FoodCatalogItem } from "@/types/mob";
 import {
+  isArgentineBarcode,
   MOB_NUTRITION_USER_AGENT,
   normalizeOpenFoodFactsProduct,
   normalizeUsdaFdcFood,
+  rankRegionalFoodItems,
   sanitizeBarcode,
 } from "@/lib/nutrition-api";
 import { GET } from "@/app/api/nutrition/search/route";
 
-describe("sanitizeBarcode", () => {
+describe("sanitizeBarcode & isArgentineBarcode", () => {
   it("accepts EAN-8, EAN-13, and GTIN-14 barcodes and trims whitespace/hyphens", () => {
     expect(sanitizeBarcode("12345678")).toBe("12345678");
     expect(sanitizeBarcode(" 7790895-00099-7 ")).toBe("7790895000997");
@@ -26,14 +29,25 @@ describe("sanitizeBarcode", () => {
     expect(sanitizeBarcode("77908950A0997")).toBeNull();
     expect(sanitizeBarcode("77908950_0997")).toBeNull();
   });
+
+  it("detects GS1 Argentina 779 barcodes and rejects foreign or malformed codes", () => {
+    expect(isArgentineBarcode("7791337601016")).toBe(true);
+    expect(isArgentineBarcode(" 7790895-00099-7 ")).toBe(true);
+    expect(isArgentineBarcode("77912345")).toBe(true);
+    expect(isArgentineBarcode("8410076472113")).toBe(false);
+    expect(isArgentineBarcode("012345678905")).toBe(false);
+    expect(isArgentineBarcode("")).toBe(false);
+    expect(isArgentineBarcode(undefined)).toBe(false);
+  });
 });
 
 describe("normalizeOpenFoodFactsProduct", () => {
-  it("prioritizes Spanish product name, parses Nutri-Score, and builds serving_size portion", () => {
+  it("prioritizes Spanish product name, detects 779 Argentine barcode -> open_food_facts_ar, and builds portions", () => {
     const item = normalizeOpenFoodFactsProduct({
       code: "7791337601016",
       product_name: "Greek Yogurt Natural",
       product_name_es: "Yogur Griego Natural Sin Azúcar",
+      product_name_en: "Sugar-Free Natural Greek Yogurt",
       generic_name: "Yogur",
       brands: "La Serenísima",
       nutriscore_grade: "A",
@@ -51,10 +65,11 @@ describe("normalizeOpenFoodFactsProduct", () => {
     expect(item).not.toBeNull();
     expect(item).toMatchObject({
       id: "off-7791337601016",
-      source: "open_food_facts",
+      source: "open_food_facts_ar",
       externalId: "7791337601016",
       barcode: "7791337601016",
       name: "Yogur Griego Natural Sin Azúcar",
+      nameEn: "Sugar-Free Natural Greek Yogurt",
       brand: "La Serenísima",
       kcalPer100g: 78,
       proteinPer100g: 9.6,
@@ -68,12 +83,69 @@ describe("normalizeOpenFoodFactsProduct", () => {
       { label: "100 g", grams: 100 },
       { label: "Media porción (50 g)", grams: 50 },
     ]);
+    expect(item?.portionsEn).toEqual([
+      { label: "Serving (1 pote (125 g))", grams: 125 },
+      { label: "100 g", grams: 100 },
+      { label: "Half serving (50 g)", grams: 50 },
+    ]);
   });
 
-  it("converts energy-kj_100g to kcal when energy-kcal_100g is missing and formats numeric serving_quantity", () => {
+  it("detects Argentine products via brands (La Serenísima, Havanna, Arcor) and countries_tags ('en:argentina')", () => {
+    const baseNutriments = {
+      "energy-kcal_100g": 410,
+      proteins_100g: 6.5,
+      carbohydrates_100g: 62,
+      fat_100g: 15,
+    };
+
+    const havannaItem = normalizeOpenFoodFactsProduct({
+      code: "8419999000001",
+      product_name_es: "Alfajor de Dulce de Leche",
+      brands: "Havanna",
+      nutriments: baseNutriments,
+    });
+    expect(havannaItem?.source).toBe("open_food_facts_ar");
+
+    const arcorItem = normalizeOpenFoodFactsProduct({
+      code: "8419999000002",
+      product_name_es: "Barrita de Cereal",
+      brands: "Arcor",
+      nutriments: baseNutriments,
+    });
+    expect(arcorItem?.source).toBe("open_food_facts_ar");
+
+    const serenisimaItem = normalizeOpenFoodFactsProduct({
+      code: "8419999000003",
+      product_name_es: "Leche Descremada",
+      brands: "La Serenísima",
+      nutriments: baseNutriments,
+    });
+    expect(serenisimaItem?.source).toBe("open_food_facts_ar");
+
+    const countryTagItem = normalizeOpenFoodFactsProduct({
+      code: "8419999000004",
+      product_name_es: "Yerba Mate Tradicional",
+      brands: "Marca Regional",
+      countries_tags: ["en:argentina", "en:uruguay"],
+      nutriments: baseNutriments,
+    });
+    expect(countryTagItem?.source).toBe("open_food_facts_ar");
+
+    const foreignServiceBrandItem = normalizeOpenFoodFactsProduct({
+      code: "3017620422003",
+      product_name: "Crème Dessert Chocolat",
+      brands: "Food Service France",
+      countries_tags: ["en:france"],
+      nutriments: baseNutriments,
+    });
+    expect(foreignServiceBrandItem?.source).toBe("open_food_facts");
+  });
+
+  it("converts energy-kj_100g to kcal when energy-kcal_100g is missing and formats numeric serving_quantity in ES and EN", () => {
     const item = normalizeOpenFoodFactsProduct({
       code: "8410076472113",
       product_name: "Tortitas de avena",
+      product_name_en: "Oat Rice Cakes",
       nutriscore_grade: "unknown",
       serving_quantity: "30",
       nutriments: {
@@ -86,6 +158,8 @@ describe("normalizeOpenFoodFactsProduct", () => {
     });
 
     expect(item).not.toBeNull();
+    expect(item?.source).toBe("open_food_facts");
+    expect(item?.nameEn).toBe("Oat Rice Cakes");
     expect(item?.kcalPer100g).toBe(400);
     expect(item?.nutriScore).toBeUndefined();
     expect(item?.fiberPer100g).toBe(6.8);
@@ -93,6 +167,11 @@ describe("normalizeOpenFoodFactsProduct", () => {
       { label: "1 porción (30 g)", grams: 30 },
       { label: "100 g", grams: 100 },
       { label: "Media porción (50 g)", grams: 50 },
+    ]);
+    expect(item?.portionsEn).toEqual([
+      { label: "1 serving (30 g)", grams: 30 },
+      { label: "100 g", grams: 100 },
+      { label: "Half serving (50 g)", grams: 50 },
     ]);
   });
 
@@ -113,6 +192,7 @@ describe("normalizeOpenFoodFactsProduct", () => {
     });
 
     expect(zeroDrink).not.toBeNull();
+    expect(zeroDrink?.source).toBe("open_food_facts_ar");
     expect(zeroDrink?.kcalPer100g).toBe(0);
     expect(zeroDrink?.nutriScore).toBe("b");
   });
@@ -149,12 +229,76 @@ describe("normalizeOpenFoodFactsProduct", () => {
   });
 });
 
+describe("rankRegionalFoodItems", () => {
+  it("places Argentine products ahead of unrelated or foreign global products and deduplicates barcodes", () => {
+    const frenchNoise: FoodCatalogItem = {
+      id: "off-3023290008393",
+      source: "open_food_facts",
+      barcode: "3023290008393",
+      name: "Yaourt brassé nature",
+      brand: "Danone France",
+      kcalPer100g: 62,
+      proteinPer100g: 4.1,
+      carbsPer100g: 5.2,
+      fatPer100g: 2.8,
+      portions: [{ label: "100 g", grams: 100 }],
+    };
+
+    const foreignMatch: FoodCatalogItem = {
+      id: "off-8410000999999",
+      source: "open_food_facts",
+      barcode: "8410000999999",
+      name: "Yogur natural europeo",
+      brand: "Hacendado",
+      kcalPer100g: 61,
+      proteinPer100g: 3.9,
+      carbsPer100g: 4.5,
+      fatPer100g: 3.0,
+      portions: [{ label: "100 g", grams: 100 }],
+    };
+
+    const argentineWorldDuplicate: FoodCatalogItem = {
+      id: "off-7791337601016",
+      source: "open_food_facts",
+      barcode: "7791337601016",
+      name: "Yogur Griego Natural",
+      brand: "La Serenísima",
+      kcalPer100g: 78,
+      proteinPer100g: 9.6,
+      carbsPer100g: 4.1,
+      fatPer100g: 2.4,
+      portions: [{ label: "100 g", grams: 100 }],
+    };
+
+    const argentineNodeHit: FoodCatalogItem = {
+      ...argentineWorldDuplicate,
+      source: "open_food_facts_ar",
+      nameEn: "Natural Greek Yogurt",
+    };
+
+    const ranked = rankRegionalFoodItems(
+      [frenchNoise, foreignMatch, argentineWorldDuplicate, argentineNodeHit],
+      "yogur",
+      "es"
+    );
+
+    expect(ranked).toHaveLength(3);
+    expect(ranked[0].id).toBe("off-7791337601016");
+    expect(ranked[0].source).toBe("open_food_facts_ar");
+    expect(ranked[0].nameEn).toBe("Natural Greek Yogurt");
+    expect(ranked[1].id).toBe("off-8410000999999");
+    expect(ranked[2].id).toBe("off-3023290008393");
+  });
+});
+
 describe("normalizeUsdaFdcFood", () => {
-  it("normalizes modern USDA FDC nutrient IDs (1008, 1003, 1005, 1004, 1079)", () => {
+  it("normalizes modern USDA FDC nutrient IDs (1008, 1003, 1005, 1004, 1079) and populates nameEn & portionsEn", () => {
     const item = normalizeUsdaFdcFood({
       fdcId: 2262074,
       description: "Cottage cheese, lowfat, 1% milkfat",
       brandOwner: "USDA Foundation",
+      servingSize: 113,
+      servingSizeUnit: "g",
       foodNutrients: [
         { nutrientId: 1008, unitName: "KCAL", value: 72.4 },
         { nutrientId: 1003, unitName: "G", value: 12.39 },
@@ -170,6 +314,7 @@ describe("normalizeUsdaFdcFood", () => {
       source: "usda_api",
       externalId: "2262074",
       name: "Cottage cheese, lowfat, 1% milkfat",
+      nameEn: "Cottage cheese, lowfat, 1% milkfat",
       brand: "USDA Foundation",
       kcalPer100g: 72,
       proteinPer100g: 12.4,
@@ -177,7 +322,11 @@ describe("normalizeUsdaFdcFood", () => {
       fatPer100g: 1.0,
       fiberPer100g: 0,
     });
-    expect(item?.portions.length).toBeGreaterThanOrEqual(2);
+    expect(item?.portionsEn).toEqual([
+      { label: "1 serving (113 g)", grams: 113 },
+      { label: "100 g", grams: 100 },
+      { label: "Half serving (50 g)", grams: 50 },
+    ]);
   });
 
   it("normalizes legacy USDA nutrient numbers ('208', '203', '205', '204', '291')", () => {
@@ -267,6 +416,7 @@ describe("GET /api/nutrition/search Route Handler", () => {
           code: "012345678905",
           product: {
             product_name_es: "Avena Instantánea",
+            product_name_en: "Instant Oats",
             brands: "Quaker",
             nutriscore_grade: "a",
             serving_quantity: 40,
@@ -285,7 +435,7 @@ describe("GET /api/nutrition/search Route Handler", () => {
 
     const res = await GET(
       new Request(
-        "http://localhost:3000/api/nutrition/search?barcode=012345678905"
+        "http://localhost:3000/api/nutrition/search?barcode=012345678905&locale=en"
       )
     );
     expect(res.status).toBe(200);
@@ -293,7 +443,9 @@ describe("GET /api/nutrition/search Route Handler", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [calledUrl, calledInit] = fetchMock.mock.calls[0];
-    expect(calledUrl).toContain("/api/v2/product/012345678905.json");
+    expect(calledUrl).toContain(
+      "https://ar.openfoodfacts.org/api/v2/product/012345678905.json"
+    );
     expect((calledInit as RequestInit).headers).toMatchObject({
       "User-Agent": MOB_NUTRITION_USER_AGENT,
     });
@@ -301,6 +453,8 @@ describe("GET /api/nutrition/search Route Handler", () => {
     expect(body.sourceUsed).toBe("open_food_facts_barcode");
     expect(body.items).toHaveLength(1);
     expect(body.items[0].barcode).toBe("012345678905");
+    expect(body.items[0].name).toBe("Instant Oats");
+    expect(body.items[0].portions[0].label).toBe("1 serving (40 g)");
     expect(body.message).toBeUndefined();
   });
 
@@ -325,11 +479,11 @@ describe("GET /api/nutrition/search Route Handler", () => {
     });
   });
 
-  it("combines Open Food Facts and USDA FDC search results in parallel when USDA_API_KEY is configured", async () => {
+  it("queries ar.openfoodfacts.org, world.openfoodfacts.org, and USDA FDC in parallel and ranks Argentine hits first", async () => {
     process.env.USDA_API_KEY = "test-usda-key";
 
     const fetchMock = vi.fn().mockImplementation((url: string) => {
-      if (url.includes("openfoodfacts.org")) {
+      if (url.includes("ar.openfoodfacts.org")) {
         return Promise.resolve(
           new Response(
             JSON.stringify({
@@ -337,10 +491,33 @@ describe("GET /api/nutrition/search Route Handler", () => {
                 {
                   code: "7791234567890",
                   product_name_es: "Atún en lomitos al natural",
+                  product_name_en: "Chunk Light Tuna in Water",
                   brands: "La Campagnola",
                   nutriments: {
                     "energy-kcal_100g": 112,
                     proteins_100g: 25,
+                    carbohydrates_100g: 0,
+                    fat_100g: 1,
+                  },
+                },
+              ],
+            }),
+            { status: 200 }
+          )
+        );
+      }
+      if (url.includes("world.openfoodfacts.org")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              products: [
+                {
+                  code: "3012345678901",
+                  product_name: "Thon au naturel",
+                  brands: "Petit Navire",
+                  nutriments: {
+                    "energy-kcal_100g": 110,
+                    proteins_100g: 24,
                     carbohydrates_100g: 0,
                     fat_100g: 1,
                   },
@@ -379,14 +556,16 @@ describe("GET /api/nutrition/search Route Handler", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
 
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(body.sourceUsed).toBe("open_food_facts+usda_api");
-    expect(body.items).toHaveLength(2);
-    expect(body.items[0].source).toBe("open_food_facts");
+    expect(body.items).toHaveLength(3);
+    expect(body.items[0].source).toBe("open_food_facts_ar");
+    expect(body.items[0].barcode).toBe("7791234567890");
     expect(body.items[1].source).toBe("usda_api");
+    expect(body.items[2].source).toBe("open_food_facts");
   });
 
-  it("degrades gracefully to offline_fallback with status 200 when upstream times out or rejects", async () => {
+  it("degrades gracefully to offline_fallback with localized status 200 message when upstream times out or rejects", async () => {
     delete process.env.USDA_API_KEY;
     delete process.env.NEXT_PUBLIC_USDA_API_KEY;
 
@@ -395,17 +574,26 @@ describe("GET /api/nutrition/search Route Handler", () => {
       vi.fn().mockRejectedValue(new DOMException("Timeout", "TimeoutError"))
     );
 
-    const res = await GET(
+    const esRes = await GET(
       new Request("http://localhost:3000/api/nutrition/search?q=yogur")
     );
-    expect(res.status).toBe(200);
-    const body = await res.json();
-
-    expect(body).toEqual({
+    expect(esRes.status).toBe(200);
+    expect(await esRes.json()).toEqual({
       items: [],
       sourceUsed: "offline_fallback",
       message:
         "Sin respuesta externa momentánea; usa los resultados base USDA instantáneos o crea el alimento manual.",
+    });
+
+    const enRes = await GET(
+      new Request("http://localhost:3000/api/nutrition/search?q=yogurt&locale=en")
+    );
+    expect(enRes.status).toBe(200);
+    expect(await enRes.json()).toEqual({
+      items: [],
+      sourceUsed: "offline_fallback",
+      message:
+        "External nutrition service temporarily unavailable; use instant base foods or add a custom item.",
     });
   });
 });
