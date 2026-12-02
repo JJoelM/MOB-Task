@@ -1,13 +1,21 @@
 import {
   AdaptiveNutritionTargets,
+  AppLocale,
   BodyMeasurementSnapshot,
   FoodCatalogItem,
   MealSlot,
   MedalTier,
   NutritionGoalIntent,
   NutritionLogEntry,
+  NutritionPortionPreset,
   NutritionQuickCombo,
 } from "@/types/mob";
+import {
+  ARGENFOODS_BASE_FOODS,
+  CURATED_ARGENFOODS_SEEDS,
+} from "@/lib/argenfoods-catalog";
+
+export { ARGENFOODS_BASE_FOODS };
 
 export const MEAL_SLOT_META: Record<MealSlot, { label: string; hint: string }> = {
   breakfast: {
@@ -904,9 +912,436 @@ const CURATED_USDA_SEEDS: CuratedUsdaSeed[] = [
   },
 ];
 
-export const USDA_SPANISH_BASE_FOODS: FoodCatalogItem[] = CURATED_USDA_SEEDS.map(
+const USDA_ENGLISH_OVERLAY: Record<
+  string,
+  {
+    nameEn: string;
+    portionsEn: NutritionPortionPreset[];
+    enSynonyms: string[];
+  }
+> = {
+  "usda-chicken-breast": {
+    nameEn: "Cooked chicken breast",
+    portionsEn: [
+      { label: "1 medium fillet", grams: 160 },
+      { label: "1 plate / serving", grams: 200 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["chicken breast", "chicken", "grilled chicken", "poultry"],
+  },
+  "usda-whole-egg": {
+    nameEn: "Whole egg (boiled / scrambled)",
+    portionsEn: [
+      { label: "1 egg", grams: 50 },
+      { label: "2 eggs", grams: 100 },
+      { label: "3 eggs", grams: 150 },
+    ],
+    enSynonyms: ["egg", "eggs", "scrambled eggs", "boiled egg"],
+  },
+  "usda-egg-whites": {
+    nameEn: "Egg whites",
+    portionsEn: [
+      { label: "1 white", grams: 33 },
+      { label: "3 whites", grams: 100 },
+      { label: "1 cup", grams: 240 },
+    ],
+    enSynonyms: ["egg whites", "egg white", "albumin"],
+  },
+  "usda-lean-beef": {
+    nameEn: "Cooked lean beef",
+    portionsEn: [
+      { label: "1 medium steak", grams: 160 },
+      { label: "1 plate / serving", grams: 200 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["lean beef", "beef steak", "beef"],
+  },
+  "usda-tuna-water": {
+    nameEn: "Canned tuna in water (drained)",
+    portionsEn: [
+      { label: "1 drained can", grams: 120 },
+      { label: "1/2 can", grams: 60 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["tuna", "canned tuna", "fish"],
+  },
+  "usda-white-fish": {
+    nameEn: "Cooked hake / white fish",
+    portionsEn: [
+      { label: "1 fillet", grams: 170 },
+      { label: "1 plate / serving", grams: 220 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["hake", "white fish", "cod", "tilapia", "fish"],
+  },
+  "usda-salmon": {
+    nameEn: "Cooked pink salmon",
+    portionsEn: [
+      { label: "1 fillet", grams: 150 },
+      { label: "1 plate / serving", grams: 180 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["salmon", "trout", "fish"],
+  },
+  "usda-greek-yogurt": {
+    nameEn: "Non-fat plain Greek yogurt",
+    portionsEn: [
+      { label: "1 cup / pot", grams: 180 },
+      { label: "1 large cup", grams: 220 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["greek yogurt", "yogurt", "skyr"],
+  },
+  "usda-plain-yogurt": {
+    nameEn: "Unsweetened plain yogurt",
+    portionsEn: [
+      { label: "1 pot", grams: 190 },
+      { label: "1 cup", grams: 240 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["plain yogurt", "natural yogurt", "yogurt"],
+  },
+  "usda-fresh-cheese": {
+    nameEn: "Low-fat fresh cheese / Port Salut",
+    portionsEn: [
+      { label: "1 thick slice", grams: 40 },
+      { label: "2 slices", grams: 75 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["fresh cheese", "light cheese", "port salut"],
+  },
+  "usda-skim-milk": {
+    nameEn: "Skim milk",
+    portionsEn: [
+      { label: "1 glass / cup", grams: 250 },
+      { label: "1/2 cup", grams: 120 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["skim milk", "milk", "nonfat milk"],
+  },
+  "usda-whey-protein": {
+    nameEn: "Whey protein isolate / concentrate",
+    portionsEn: [
+      { label: "1 scoop", grams: 30 },
+      { label: "1.5 scoops", grams: 45 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["whey protein", "protein powder", "scoop"],
+  },
+  "usda-lentils": {
+    nameEn: "Cooked lentils",
+    portionsEn: [
+      { label: "1 cup", grams: 198 },
+      { label: "1 bowl / serving", grams: 240 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["lentils", "legumes", "stew"],
+  },
+  "usda-chickpeas": {
+    nameEn: "Cooked chickpeas",
+    portionsEn: [
+      { label: "1 cup", grams: 164 },
+      { label: "1 bowl / serving", grams: 220 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["chickpeas", "garbanzo beans", "beans"],
+  },
+  "usda-firm-tofu": {
+    nameEn: "Firm tofu",
+    portionsEn: [
+      { label: "1 block / serving", grams: 150 },
+      { label: "1/2 diced cup", grams: 120 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["tofu", "soy"],
+  },
+  "usda-lean-ham": {
+    nameEn: "Lean cooked ham",
+    portionsEn: [
+      { label: "2 slices", grams: 50 },
+      { label: "4 slices", grams: 100 },
+      { label: "1 slice", grams: 25 },
+    ],
+    enSynonyms: ["ham", "turkey ham", "deli slices"],
+  },
+  "usda-white-rice": {
+    nameEn: "Cooked white rice",
+    portionsEn: [
+      { label: "1 cup", grams: 160 },
+      { label: "1 plate / serving", grams: 220 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["white rice", "rice"],
+  },
+  "usda-brown-rice": {
+    nameEn: "Cooked brown rice",
+    portionsEn: [
+      { label: "1 cup", grams: 150 },
+      { label: "1 plate / serving", grams: 210 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["brown rice", "whole grain rice"],
+  },
+  "usda-rolled-oats": {
+    nameEn: "Rolled oats / Oatmeal",
+    portionsEn: [
+      { label: "1/2 cup", grams: 40 },
+      { label: "3 heaped tbsp", grams: 30 },
+      { label: "1 cup", grams: 80 },
+    ],
+    enSynonyms: ["oats", "oatmeal", "rolled oats", "porridge"],
+  },
+  "usda-boiled-potato": {
+    nameEn: "Boiled / baked potato",
+    portionsEn: [
+      { label: "1 medium potato", grams: 170 },
+      { label: "1 plate / serving", grams: 250 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["potato", "baked potato", "boiled potato", "mashed potato"],
+  },
+  "usda-sweet-potato": {
+    nameEn: "Cooked sweet potato",
+    portionsEn: [
+      { label: "1 medium sweet potato", grams: 160 },
+      { label: "1 plate / serving", grams: 220 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["sweet potato", "yam"],
+  },
+  "usda-whole-wheat-bread": {
+    nameEn: "Whole wheat bread",
+    portionsEn: [
+      { label: "1 slice", grams: 30 },
+      { label: "2 slices (toast)", grams: 60 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["whole wheat bread", "toast", "bread"],
+  },
+  "usda-cooked-pasta": {
+    nameEn: "Cooked pasta / noodles",
+    portionsEn: [
+      { label: "1 cup", grams: 140 },
+      { label: "1 plate / serving", grams: 220 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["pasta", "spaghetti", "noodles"],
+  },
+  "usda-cooked-quinoa": {
+    nameEn: "Cooked quinoa",
+    portionsEn: [
+      { label: "1 cup", grams: 185 },
+      { label: "1 bowl / serving", grams: 220 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["quinoa", "grain"],
+  },
+  "usda-corn-tortilla": {
+    nameEn: "Corn tortilla",
+    portionsEn: [
+      { label: "1 tortilla", grams: 30 },
+      { label: "2 tortillas", grams: 60 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["corn tortilla", "taco"],
+  },
+  "usda-wheat-tortilla": {
+    nameEn: "Flour tortilla / Wrap",
+    portionsEn: [
+      { label: "1 medium wrap", grams: 45 },
+      { label: "2 wraps", grams: 90 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["flour tortilla", "wrap", "fajita"],
+  },
+  "usda-avocado": {
+    nameEn: "Avocado",
+    portionsEn: [
+      { label: "1/2 avocado", grams: 75 },
+      { label: "1 small avocado", grams: 140 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["avocado", "guacamole"],
+  },
+  "usda-olive-oil": {
+    nameEn: "Extra virgin olive oil",
+    portionsEn: [
+      { label: "1 tsp", grams: 5 },
+      { label: "1 tbsp", grams: 13 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["olive oil", "evoo", "oil"],
+  },
+  "usda-peanuts": {
+    nameEn: "Unsalted roasted peanuts",
+    portionsEn: [
+      { label: "1 handful", grams: 28 },
+      { label: "1 tbsp", grams: 15 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["peanuts", "peanut", "nuts"],
+  },
+  "usda-almonds": {
+    nameEn: "Raw almonds",
+    portionsEn: [
+      { label: "1 handful (20 pcs)", grams: 28 },
+      { label: "10 almonds", grams: 14 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["almonds", "almond", "nuts"],
+  },
+  "usda-walnuts": {
+    nameEn: "Shelled walnuts",
+    portionsEn: [
+      { label: "1 handful (7 halves)", grams: 28 },
+      { label: "3 halves", grams: 12 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["walnuts", "walnut", "nuts"],
+  },
+  "usda-peanut-butter": {
+    nameEn: "Natural peanut butter",
+    portionsEn: [
+      { label: "1 tbsp", grams: 16 },
+      { label: "2 tbsp", grams: 32 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["peanut butter", "nut butter"],
+  },
+  "usda-banana": {
+    nameEn: "Banana",
+    portionsEn: [
+      { label: "1 medium banana", grams: 118 },
+      { label: "1 large banana", grams: 140 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["banana", "plantain", "fruit"],
+  },
+  "usda-apple": {
+    nameEn: "Fresh apple",
+    portionsEn: [
+      { label: "1 medium apple", grams: 180 },
+      { label: "1 small apple", grams: 140 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["apple", "red apple", "green apple", "fruit"],
+  },
+  "usda-orange": {
+    nameEn: "Fresh orange",
+    portionsEn: [
+      { label: "1 medium orange", grams: 140 },
+      { label: "2 oranges", grams: 280 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["orange", "tangerine", "mandarin", "citrus"],
+  },
+  "usda-strawberries": {
+    nameEn: "Fresh strawberries",
+    portionsEn: [
+      { label: "1 cup", grams: 150 },
+      { label: "1 handful (8 pcs)", grams: 100 },
+      { label: "200 g", grams: 200 },
+    ],
+    enSynonyms: ["strawberries", "strawberry", "berries"],
+  },
+  "usda-blueberries": {
+    nameEn: "Fresh blueberries",
+    portionsEn: [
+      { label: "1 cup", grams: 148 },
+      { label: "1 handful", grams: 75 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["blueberries", "blueberry", "berries"],
+  },
+  "usda-broccoli": {
+    nameEn: "Steamed broccoli",
+    portionsEn: [
+      { label: "1 cup", grams: 156 },
+      { label: "1 side plate", grams: 200 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["broccoli", "cauliflower", "vegetables"],
+  },
+  "usda-spinach": {
+    nameEn: "Spinach / Leafy greens",
+    portionsEn: [
+      { label: "1 salad bowl", grams: 90 },
+      { label: "1 cup", grams: 45 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["spinach", "lettuce", "arugula", "chard", "salad", "greens"],
+  },
+  "usda-tomato": {
+    nameEn: "Fresh tomato",
+    portionsEn: [
+      { label: "1 medium tomato", grams: 125 },
+      { label: "1 sliced plate", grams: 180 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["tomato", "cherry tomato", "salad"],
+  },
+  "usda-carrot": {
+    nameEn: "Grated / cooked carrot",
+    portionsEn: [
+      { label: "1 medium carrot", grams: 80 },
+      { label: "1 grated cup", grams: 110 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["carrot", "carrots", "vegetables"],
+  },
+  "usda-pumpkin": {
+    nameEn: "Cooked squash / pumpkin",
+    portionsEn: [
+      { label: "1 cubed / mashed cup", grams: 200 },
+      { label: "1 plate / serving", grams: 260 },
+      { label: "100 g", grams: 100 },
+    ],
+    enSynonyms: ["pumpkin", "butternut squash", "squash"],
+  },
+};
+
+const ENRICHED_USDA_SEEDS: CuratedUsdaSeed[] = CURATED_USDA_SEEDS.map(
+  ({ item, synonyms }) => {
+    const en = USDA_ENGLISH_OVERLAY[item.id];
+    if (!en) return { item, synonyms };
+    return {
+      item: {
+        ...item,
+        nameEn: en.nameEn,
+        portionsEn: en.portionsEn,
+      },
+      synonyms: [...synonyms, ...en.enSynonyms],
+    };
+  }
+);
+
+export const USDA_SPANISH_BASE_FOODS: FoodCatalogItem[] = ENRICHED_USDA_SEEDS.map(
   (entry) => entry.item
 );
+
+const ALL_CURATED_SEEDS: CuratedUsdaSeed[] = [
+  ...ENRICHED_USDA_SEEDS,
+  ...CURATED_ARGENFOODS_SEEDS,
+];
+
+export const LOCAL_FOOD_CATALOG: FoodCatalogItem[] = ALL_CURATED_SEEDS.map(
+  (entry) => entry.item
+);
+
+export function localizeFoodCatalogItem(
+  item: FoodCatalogItem,
+  locale: AppLocale = "es"
+): FoodCatalogItem {
+  if (locale !== "en") return item;
+  return {
+    ...item,
+    name: item.nameEn || item.name,
+    portions:
+      item.portionsEn && item.portionsEn.length > 0
+        ? item.portionsEn
+        : item.portions,
+  };
+}
 
 function normalizeSearchText(input: string): string {
   return input
@@ -918,14 +1353,20 @@ function normalizeSearchText(input: string): string {
     .trim();
 }
 
-const INDEXED_USDA_CATALOG = CURATED_USDA_SEEDS.map(({ item, synonyms }) => {
-  const normalizedName = normalizeSearchText(item.name);
-  const nameWords = normalizedName.split(" ").filter(Boolean);
+const INDEXED_LOCAL_CATALOG = ALL_CURATED_SEEDS.map(({ item, synonyms }) => {
+  const normalizedNameEs = normalizeSearchText(item.name);
+  const normalizedNameEn = normalizeSearchText(item.nameEn || "");
+  const nameWords = `${normalizedNameEs} ${normalizedNameEn}`
+    .split(" ")
+    .filter(Boolean);
   const normalizedSynonyms = synonyms.map(normalizeSearchText);
-  const fullSearchable = `${normalizedName} ${normalizedSynonyms.join(" ")}`;
+  const fullSearchable = `${normalizedNameEs} ${normalizedNameEn} ${normalizedSynonyms.join(
+    " "
+  )}`;
   return {
     item,
-    normalizedName,
+    normalizedNameEs,
+    normalizedNameEn,
     nameWords,
     normalizedSynonyms,
     fullSearchable,
@@ -951,78 +1392,167 @@ export function scaleFoodMacros(
   };
 }
 
-function buildComboItem(foodId: string, grams: number, portionLabel: string) {
-  const found = USDA_SPANISH_BASE_FOODS.find((f) => f.id === foodId);
+function buildComboItem(
+  foodId: string,
+  grams: number,
+  portionLabel: string,
+  locale: AppLocale = "es"
+) {
+  const found = LOCAL_FOOD_CATALOG.find((f) => f.id === foodId);
   if (!found) {
-    throw new Error(`Missing USDA base food: ${foodId}`);
+    throw new Error(`Missing base food: ${foodId}`);
   }
+  const localized = localizeFoodCatalogItem(found, locale);
   const scaled = scaleFoodMacros(found, grams);
   return {
-    foodName: found.name,
+    foodName: localized.name,
     grams,
     portionLabel,
     ...scaled,
   };
 }
 
-export const DEFAULT_NUTRITION_COMBOS: NutritionQuickCombo[] = [
-  {
-    id: "combo-eggs-toast",
-    title: "Huevos revueltos + tostada integral",
-    mealSlot: "breakfast",
-    items: [
-      buildComboItem("usda-whole-egg", 100, "2 unidades"),
-      buildComboItem("usda-whole-wheat-bread", 60, "2 rebanadas (tostadas)"),
-      buildComboItem("usda-olive-oil", 5, "1 cdita"),
-    ],
-  },
-  {
-    id: "combo-chicken-rice",
-    title: "Pechuga grillada + arroz y ensalada",
-    mealSlot: "lunch",
-    items: [
-      buildComboItem("usda-chicken-breast", 160, "1 filete mediano"),
-      buildComboItem("usda-white-rice", 160, "1 taza"),
-      buildComboItem("usda-tomato", 125, "1 unidad mediana"),
-      buildComboItem("usda-olive-oil", 7, "1 cda chica"),
-    ],
-  },
-  {
-    id: "combo-yogurt-oats",
-    title: "Yogur natural + avena y banana",
-    mealSlot: "snack",
-    items: [
-      buildComboItem("usda-greek-yogurt", 180, "1 pote"),
-      buildComboItem("usda-rolled-oats", 40, "1/2 taza"),
-      buildComboItem("usda-banana", 118, "1 unidad mediana"),
-    ],
-  },
-  {
-    id: "combo-tuna-avocado",
-    title: "Atún al natural + palta y arroz",
-    mealSlot: "dinner",
-    items: [
-      buildComboItem("usda-tuna-water", 120, "1 lata escurrida"),
-      buildComboItem("usda-avocado", 75, "1/2 unidad"),
-      buildComboItem("usda-brown-rice", 150, "1 taza"),
-    ],
-  },
-];
+export function getLocalizedDefaultCombos(
+  locale: AppLocale = "es"
+): NutritionQuickCombo[] {
+  const isEn = locale === "en";
+  return [
+    {
+      id: "combo-eggs-toast",
+      title: isEn
+        ? "Bitter mate + toast with cream cheese & eggs"
+        : "Mate amargo + tostadas con queso untable y huevos",
+      mealSlot: "breakfast",
+      items: [
+        buildComboItem(
+          "usda-whole-egg",
+          100,
+          isEn ? "2 eggs" : "2 unidades",
+          locale
+        ),
+        buildComboItem(
+          "usda-whole-wheat-bread",
+          60,
+          isEn ? "2 slices (toast)" : "2 rebanadas (tostadas)",
+          locale
+        ),
+        buildComboItem(
+          "usda-fresh-cheese",
+          40,
+          isEn ? "1 slice / spread" : "1 feta / untada",
+          locale
+        ),
+      ],
+    },
+    {
+      id: "combo-milanesa-salad",
+      title: isEn
+        ? "Baked beef milanesa + tomato & avocado salad"
+        : "Milanesa al horno + ensalada de tomate y palta",
+      mealSlot: "lunch",
+      items: [
+        buildComboItem(
+          "ar-milanesa-carne-horno",
+          150,
+          isEn ? "1 medium milanesa" : "1 milanesa mediana",
+          locale
+        ),
+        buildComboItem(
+          "usda-tomato",
+          125,
+          isEn ? "1 medium tomato" : "1 unidad mediana",
+          locale
+        ),
+        buildComboItem(
+          "usda-avocado",
+          75,
+          isEn ? "1/2 avocado" : "1/2 unidad",
+          locale
+        ),
+      ],
+    },
+    {
+      id: "combo-yogurt-oats",
+      title: isEn
+        ? "Plain yogurt + oats & banana"
+        : "Yogur natural + avena y banana",
+      mealSlot: "snack",
+      items: [
+        buildComboItem(
+          "usda-greek-yogurt",
+          180,
+          isEn ? "1 pot" : "1 pote",
+          locale
+        ),
+        buildComboItem(
+          "usda-rolled-oats",
+          40,
+          isEn ? "1/2 cup" : "1/2 taza",
+          locale
+        ),
+        buildComboItem(
+          "usda-banana",
+          118,
+          isEn ? "1 medium banana" : "1 unidad mediana",
+          locale
+        ),
+      ],
+    },
+    {
+      id: "combo-chicken-rice",
+      title: isEn
+        ? "Grilled chicken breast + rice & squash"
+        : "Pechuga grillada + arroz y zapallo",
+      mealSlot: "dinner",
+      items: [
+        buildComboItem(
+          "usda-chicken-breast",
+          160,
+          isEn ? "1 medium fillet" : "1 filete mediano",
+          locale
+        ),
+        buildComboItem(
+          "usda-white-rice",
+          160,
+          isEn ? "1 cup" : "1 taza",
+          locale
+        ),
+        buildComboItem(
+          "usda-pumpkin",
+          200,
+          isEn ? "1 cup mashed" : "1 taza en cubos / puré",
+          locale
+        ),
+      ],
+    },
+  ];
+}
 
-export function searchLocalUsdaCatalog(
+export const DEFAULT_NUTRITION_COMBOS: NutritionQuickCombo[] =
+  getLocalizedDefaultCombos("es");
+
+export function searchLocalFoodCatalog(
   query: string,
-  limit = 12
+  locale: AppLocale = "es",
+  limit = 14
 ): FoodCatalogItem[] {
   const safeLimit = Math.max(1, Math.floor(limit));
   const normalizedQuery = normalizeSearchText(query);
   if (!normalizedQuery) {
-    return USDA_SPANISH_BASE_FOODS.slice(0, safeLimit);
+    // Show everyday Argentine & core staples upfront
+    const curatedStarter = [
+      ...CURATED_ARGENFOODS_SEEDS.slice(0, 6).map((s) => s.item),
+      ...ENRICHED_USDA_SEEDS.slice(0, Math.max(6, safeLimit)).map((s) => s.item),
+    ];
+    return curatedStarter
+      .slice(0, safeLimit)
+      .map((item) => localizeFoodCatalogItem(item, locale));
   }
 
   const tokens = normalizedQuery.split(" ").filter(Boolean);
   const scored: Array<{ item: FoodCatalogItem; score: number }> = [];
 
-  for (const entry of INDEXED_USDA_CATALOG) {
+  for (const entry of INDEXED_LOCAL_CATALOG) {
     let allMatched = true;
     let score = 0;
 
@@ -1032,14 +1562,17 @@ export function searchLocalUsdaCatalog(
         break;
       }
 
-      if (entry.normalizedName.startsWith(token)) {
-        score += 45;
+      if (
+        entry.normalizedNameEs.startsWith(token) ||
+        (entry.normalizedNameEn && entry.normalizedNameEn.startsWith(token))
+      ) {
+        score += 46;
       } else if (entry.nameWords.some((w) => w === token)) {
         score += 40;
       } else if (entry.nameWords.some((w) => w.startsWith(token))) {
         score += 30;
       } else if (entry.normalizedSynonyms.some((s) => s === token)) {
-        score += 35;
+        score += 36;
       } else if (entry.normalizedSynonyms.some((s) => s.startsWith(token))) {
         score += 24;
       } else {
@@ -1048,12 +1581,22 @@ export function searchLocalUsdaCatalog(
     }
 
     if (allMatched) {
-      scored.push({ item: entry.item, score });
+      scored.push({
+        item: localizeFoodCatalogItem(entry.item, locale),
+        score,
+      });
     }
   }
 
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, safeLimit).map((s) => s.item);
+}
+
+export function searchLocalUsdaCatalog(
+  query: string,
+  limit = 12
+): FoodCatalogItem[] {
+  return searchLocalFoodCatalog(query, "es", limit);
 }
 
 export function calculateAdaptiveNutritionTargets(params: {
