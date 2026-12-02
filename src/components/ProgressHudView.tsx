@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useId, useRef } from "react";
+import React, { useEffect, useId, useMemo, useRef } from "react";
 import { motion } from "motion/react";
 import {
   Activity,
@@ -18,54 +18,77 @@ import {
 } from "lucide-react";
 import { AttributeKey, MobEmotionId, ProgressSubTab } from "@/types/mob";
 import { useMob } from "@/context/MobContext";
-import { ACHIEVEMENTS_CATALOG, ATTRIBUTE_META } from "@/lib/templates";
+import { resolveDominantEmotion } from "@/lib/mob-meter-domain";
 import {
-  MOB_EMOTION_META,
-  resolveDominantEmotion,
-} from "@/lib/mob-meter-domain";
+  formatIsoHumanDate,
+  getAchievementsCatalog,
+  getAttributeMeta,
+  getEmotionShortName,
+  getMedalLabel,
+  getMobEmotionMeta,
+  tr,
+} from "@/lib/i18n";
 import { soundEngine } from "@/lib/sound";
 import { GymStrengthSection } from "@/components/GymStrengthSection";
 import { BodyMeasurementsSection } from "@/components/BodyMeasurementsSection";
 import { EvolutionStatsSection } from "@/components/EvolutionStatsSection";
 
-const PROGRESS_TABS: Array<{
-  id: ProgressSubTab;
-  label: string;
-  shortLabel: string;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  { id: "hud", label: "HUD General", shortLabel: "HUD", icon: Activity },
-  { id: "gym", label: "Fuerza / Gym", shortLabel: "Gym", icon: Dumbbell },
-  { id: "body", label: "Cuerpo / Medidas", shortLabel: "Medidas", icon: Ruler },
-  { id: "stats", label: "Tablas e Historial", shortLabel: "Historial", icon: BarChart3 },
+const EMOTION_KEYS: MobEmotionId[] = [
+  "determinacion",
+  "coraje",
+  "vinculo",
+  "claridad",
 ];
 
-const EMOTION_LABELS: Record<MobEmotionId, string> = {
-  determinacion: "Determinación",
-  coraje: "Coraje",
-  vinculo: "Vínculo",
-  claridad: "Claridad",
-};
-
-function formatMomentHumanDate(isoString: string): string {
-  const parsed = new Date(isoString);
-  if (Number.isNaN(parsed.getTime())) {
-    return isoString;
-  }
-  return new Intl.DateTimeFormat("es-ES", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  }).format(parsed);
-}
-
 export function ProgressHudView() {
-  const { state, shieldActive, requestedProgressTab, setRequestedProgressTab } =
-    useMob();
+  const {
+    state,
+    locale,
+    shieldActive,
+    requestedProgressTab,
+    setRequestedProgressTab,
+  } = useMob();
   const baseId = useId();
   const tabRefs = useRef<Partial<Record<ProgressSubTab, HTMLButtonElement | null>>>({});
 
   const activeTab: ProgressSubTab = requestedProgressTab || "hud";
+
+  const progressTabs = useMemo<
+    Array<{
+      id: ProgressSubTab;
+      label: string;
+      shortLabel: string;
+      icon: React.ComponentType<{ className?: string }>;
+    }>
+  >(
+    () => [
+      {
+        id: "hud",
+        label: tr(locale, "HUD General", "Main HUD"),
+        shortLabel: "HUD",
+        icon: Activity,
+      },
+      {
+        id: "gym",
+        label: tr(locale, "Fuerza / Gym", "Strength / Gym"),
+        shortLabel: "Gym",
+        icon: Dumbbell,
+      },
+      {
+        id: "body",
+        label: tr(locale, "Cuerpo / Medidas", "Body / Tape"),
+        shortLabel: tr(locale, "Medidas", "Body"),
+        icon: Ruler,
+      },
+      {
+        id: "stats",
+        label: tr(locale, "Tablas e Historial", "Tables & History"),
+        shortLabel: tr(locale, "Historial", "History"),
+        icon: BarChart3,
+      },
+    ],
+    [locale]
+  );
 
   useEffect(() => {
     const btn = tabRefs.current[activeTab];
@@ -77,29 +100,35 @@ export function ProgressHudView() {
   }, [activeTab]);
 
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    const currentIndex = PROGRESS_TABS.findIndex((t) => t.id === activeTab);
+    const currentIndex = progressTabs.findIndex((t) => t.id === activeTab);
     if (currentIndex === -1) return;
 
     let nextIndex: number | null = null;
     if (e.key === "ArrowRight") {
-      nextIndex = (currentIndex + 1) % PROGRESS_TABS.length;
+      nextIndex = (currentIndex + 1) % progressTabs.length;
     } else if (e.key === "ArrowLeft") {
-      nextIndex =
-        (currentIndex - 1 + PROGRESS_TABS.length) % PROGRESS_TABS.length;
+      nextIndex = (currentIndex - 1 + progressTabs.length) % progressTabs.length;
     } else if (e.key === "Home") {
       nextIndex = 0;
     } else if (e.key === "End") {
-      nextIndex = PROGRESS_TABS.length - 1;
+      nextIndex = progressTabs.length - 1;
     }
 
     if (nextIndex !== null) {
       e.preventDefault();
-      const targetTab = PROGRESS_TABS[nextIndex];
+      const targetTab = progressTabs[nextIndex];
       soundEngine.playTap();
       setRequestedProgressTab(targetTab.id);
       tabRefs.current[targetTab.id]?.focus();
     }
   };
+
+  const localizedAchievements = useMemo(
+    () => getAchievementsCatalog(locale),
+    [locale]
+  );
+  const localizedAttributes = useMemo(() => getAttributeMeta(locale), [locale]);
+  const localizedEmotions = useMemo(() => getMobEmotionMeta(locale), [locale]);
 
   const bronzeCount =
     state.habitLogs.filter((l) => l.tier === "bronze").length +
@@ -116,13 +145,13 @@ export function ProgressHudView() {
     100,
     Math.round(
       state.momentum * 0.45 +
-        (unlockedCount / ACHIEVEMENTS_CATALOG.length) * 55
+        (unlockedCount / localizedAchievements.length) * 55
     )
   );
 
   const activeTabDomId = `${baseId}-tab-${activeTab}`;
   const dominantEmotion = resolveDominantEmotion(state.mobCycleSources);
-  const dominantMeta = MOB_EMOTION_META[dominantEmotion];
+  const dominantMeta = localizedEmotions[dominantEmotion];
   const distanceToHundred = Math.max(1, 100 - state.mobCharge);
   const chronologicalMoments = [...state.mobHundredMoments].sort((a, b) =>
     b.unlockedAt.localeCompare(a.unlockedAt)
@@ -132,24 +161,28 @@ export function ProgressHudView() {
     <div className="space-y-5">
       <div>
         <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-          HUD de Personaje, Fuerza y Evolución
+          {tr(
+            locale,
+            "HUD de Personaje, Fuerza y Evolución",
+            "Character HUD, Strength & Evolution"
+          )}
         </span>
         <h1
           className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] mt-0.5"
           style={{ fontFamily: "var(--font-display), sans-serif" }}
         >
-          Progreso Real
+          {tr(locale, "Progreso Real", "Real Progress")}
         </h1>
       </div>
 
       {/* Accessible Single-Row Tablist (fits all 4 lenses on 320px+ mobile without horizontal clipping) */}
       <div
         role="tablist"
-        aria-label="Secciones de progreso"
+        aria-label={tr(locale, "Secciones de progreso", "Progress sections")}
         onKeyDown={handleTabKeyDown}
         className="mob-tablist grid grid-cols-4 sm:flex gap-0.5 sm:gap-1"
       >
-        {PROGRESS_TABS.map((tab) => {
+        {progressTabs.map((tab) => {
           const Icon = tab.icon;
           const isSelected = activeTab === tab.id;
           const tabDomId = `${baseId}-tab-${tab.id}`;
@@ -175,10 +208,16 @@ export function ProgressHudView() {
             >
               <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span className="sr-only">{tab.label}</span>
-              <span aria-hidden="true" className="select-none truncate max-w-full sm:hidden">
+              <span
+                aria-hidden="true"
+                className="select-none truncate max-w-full sm:hidden"
+              >
                 {tab.shortLabel}
               </span>
-              <span aria-hidden="true" className="select-none hidden sm:inline whitespace-nowrap">
+              <span
+                aria-hidden="true"
+                className="select-none hidden sm:inline whitespace-nowrap"
+              >
                 {tab.label}
               </span>
             </button>
@@ -193,14 +232,20 @@ export function ProgressHudView() {
             <div className="space-y-6">
               {/* Ciclo MOB 0% -> 100% y Bitácora de Momentos 100% */}
               <section
-                aria-label="Ciclo MOB 0% a 100% y Bitácora de Momentos 100%"
+                aria-label={tr(
+                  locale,
+                  "Ciclo MOB 0% a 100% y Bitácora de Momentos 100%",
+                  "MOB 0% to 100% Cycle and 100% Moments Logbook"
+                )}
                 className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 space-y-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <span className="text-xs font-bold uppercase tracking-wider text-[var(--accent-action)] flex items-center gap-1.5">
                       <Flame className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>Ciclo MOB 0% → 100%</span>
+                      <span>
+                        {tr(locale, "Ciclo MOB 0% → 100%", "MOB Cycle 0% → 100%")}
+                      </span>
                     </span>
                     <div className="flex flex-wrap items-baseline gap-2.5 mt-1">
                       <h2
@@ -210,7 +255,11 @@ export function ProgressHudView() {
                         MOB {state.mobCharge}%
                       </h2>
                       <span className="text-xs font-medium tabular-nums text-[var(--text-secondary)]">
-                        Faltan {distanceToHundred}% para tu próximo 100%
+                        {tr(
+                          locale,
+                          `Faltan ${distanceToHundred}% para tu próximo 100%`,
+                          `${distanceToHundred}% away from your next 100%`
+                        )}
                       </span>
                     </div>
                   </div>
@@ -221,13 +270,21 @@ export function ProgressHudView() {
                         className="w-3.5 h-3.5 text-[var(--accent-action)] shrink-0"
                         aria-hidden="true"
                       />
-                      <span>Lidera: {dominantMeta.title}</span>
+                      <span>
+                        {tr(locale, "Lidera:", "Leading:")} {dominantMeta.title}
+                      </span>
                     </span>
 
                     {shieldActive && (
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-[var(--accent-sage)]/35 bg-[var(--accent-sage-soft)] text-xs font-semibold text-[var(--accent-sage)]">
                         <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>Escudo de Inercia 24h activo</span>
+                        <span>
+                          {tr(
+                            locale,
+                            "Escudo de Inercia 24h activo",
+                            "24h Momentum Shield active"
+                          )}
+                        </span>
                       </span>
                     )}
                   </div>
@@ -247,21 +304,19 @@ export function ProgressHudView() {
                     {dominantMeta.subtitle}
                   </p>
                   <div className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px] tabular-nums">
-                    {(Object.keys(EMOTION_LABELS) as MobEmotionId[]).map(
-                      (em) => (
-                        <div
-                          key={em}
-                          className="min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 flex items-center justify-between gap-1"
-                        >
-                          <span className="truncate text-[var(--text-secondary)]">
-                            {EMOTION_LABELS[em]}
-                          </span>
-                          <span className="font-semibold text-[var(--text-primary)] shrink-0">
-                            +{state.mobCycleSources[em] || 0}%
-                          </span>
-                        </div>
-                      )
-                    )}
+                    {EMOTION_KEYS.map((em) => (
+                      <div
+                        key={em}
+                        className="min-w-0 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 flex items-center justify-between gap-1"
+                      >
+                        <span className="truncate text-[var(--text-secondary)]">
+                          {getEmotionShortName(em, locale)}
+                        </span>
+                        <span className="font-semibold text-[var(--text-primary)] shrink-0">
+                          +{state.mobCycleSources[em] || 0}%
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
 
@@ -269,42 +324,62 @@ export function ProgressHudView() {
                 <div className="pt-3.5 border-t border-[var(--border-subtle)] space-y-2.5">
                   <div className="flex flex-wrap items-baseline justify-between gap-1.5">
                     <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                      Bitácora de Momentos 100% ({chronologicalMoments.length})
+                      {tr(
+                        locale,
+                        `Bitácora de Momentos 100% (${chronologicalMoments.length})`,
+                        `100% Moments Logbook (${chronologicalMoments.length})`
+                      )}
                     </h3>
                     <span className="text-[11px] text-[var(--text-tertiary)]">
-                      Historial de descargas al 100%
+                      {tr(
+                        locale,
+                        "Historial de descargas al 100%",
+                        "History of 100% releases"
+                      )}
                     </span>
                   </div>
 
                   {chronologicalMoments.length === 0 ? (
                     <p className="text-xs text-[var(--text-secondary)] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-3">
-                      Aún no has detonado tu primer 100%. Cada medalla, misión o serie de fuerza acerca el medidor.
+                      {tr(
+                        locale,
+                        "Aún no has detonado tu primer 100%. Cada medalla, misión o serie de fuerza acerca el medidor.",
+                        "You haven't triggered your first 100% yet. Every medal, mission, or strength set charges the meter."
+                      )}
                     </p>
                   ) : (
                     <div className="space-y-2">
-                      {chronologicalMoments.map((moment) => (
-                        <div
-                          key={moment.id}
-                          className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-bold text-[var(--text-primary)]">
-                                {moment.title}
-                              </span>
-                              <span className="text-[11px] font-medium text-[var(--text-tertiary)] capitalize tabular-nums">
-                                {formatMomentHumanDate(moment.unlockedAt)}
-                              </span>
+                      {chronologicalMoments.map((moment) => {
+                        const localizedMomentTitle =
+                          locale === "en"
+                            ? localizedEmotions[moment.emotion]?.title ??
+                              moment.title
+                            : moment.title;
+                        return (
+                          <div
+                            key={moment.id}
+                            className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-bold text-[var(--text-primary)]">
+                                  {localizedMomentTitle}
+                                </span>
+                                <span className="text-[11px] font-medium text-[var(--text-tertiary)] capitalize tabular-nums">
+                                  {formatIsoHumanDate(moment.unlockedAt, locale)}
+                                </span>
+                              </div>
+                              <p className="text-xs text-[var(--text-secondary)] mt-0.5 break-words">
+                                {tr(locale, "Detonante:", "Trigger:")}{" "}
+                                {moment.triggerAction}
+                              </p>
                             </div>
-                            <p className="text-xs text-[var(--text-secondary)] mt-0.5 break-words">
-                              Detonante: {moment.triggerAction}
-                            </p>
+                            <span className="self-start sm:self-center shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--accent-action-soft)] text-[var(--accent-action)]">
+                              100% MOB
+                            </span>
                           </div>
-                          <span className="self-start sm:self-center shrink-0 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[var(--accent-action-soft)] text-[var(--accent-action)]">
-                            100% MOB
-                          </span>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -315,7 +390,11 @@ export function ProgressHudView() {
                 <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                      Inercia Actual (SDT)
+                      {tr(
+                        locale,
+                        "Inercia Actual (SDT)",
+                        "Current Momentum (SDT)"
+                      )}
                     </span>
                     <TrendingUp className="w-4 h-4 text-[var(--accent-sage)]" />
                   </div>
@@ -333,14 +412,18 @@ export function ProgressHudView() {
                     />
                   </div>
                   <p className="text-xs text-[var(--text-secondary)] mt-2.5 leading-relaxed">
-                    Reemplaza a las rachas punitivas: si descansas un día no vuelves a cero; cada Bronce recupera impulso.
+                    {tr(
+                      locale,
+                      "Reemplaza a las rachas punitivas: si descansas un día no vuelves a cero; cada Bronce recupera impulso.",
+                      "Replaces punitive streaks: resting for a day never resets you to zero; every Bronze rebuilds momentum."
+                    )}
                   </p>
                 </section>
 
                 <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                      Índice de Dominio MOB
+                      {tr(locale, "Índice de Dominio MOB", "MOB Mastery Index")}
                     </span>
                     <Award className="w-4 h-4 text-[var(--accent-action)]" />
                   </div>
@@ -356,7 +439,7 @@ export function ProgressHudView() {
                         {bronzeCount}
                       </div>
                       <div className="text-[10px] text-[var(--text-secondary)]">
-                        Bronce
+                        {getMedalLabel("bronze", locale)}
                       </div>
                     </div>
                     <div className="rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] py-1.5">
@@ -364,7 +447,7 @@ export function ProgressHudView() {
                         {silverCount}
                       </div>
                       <div className="text-[10px] text-[var(--text-secondary)]">
-                        Plata
+                        {getMedalLabel("silver", locale)}
                       </div>
                     </div>
                     <div className="rounded-xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] py-1.5">
@@ -372,7 +455,7 @@ export function ProgressHudView() {
                         {goldCount}
                       </div>
                       <div className="text-[10px] text-[var(--text-secondary)]">
-                        Oro
+                        {getMedalLabel("gold", locale)}
                       </div>
                     </div>
                   </div>
@@ -383,87 +466,101 @@ export function ProgressHudView() {
               <section className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5">
                 <div className="flex items-baseline justify-between mb-4">
                   <h2 className="text-base font-bold text-[var(--text-primary)]">
-                    Atributos Vivos
+                    {tr(locale, "Atributos Vivos", "Live Attributes")}
                   </h2>
                   <span className="text-xs text-[var(--text-tertiary)]">
-                    100 XP por nivel
+                    {tr(locale, "100 XP por nivel", "100 XP per level")}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {(Object.keys(ATTRIBUTE_META) as AttributeKey[]).map((key) => {
-                    const meta = ATTRIBUTE_META[key];
-                    const xp = state.attributeXp[key];
-                    const level = Math.floor(xp / 100) + 1;
-                    const pct = xp % 100;
+                  {(Object.keys(localizedAttributes) as AttributeKey[]).map(
+                    (key) => {
+                      const meta = localizedAttributes[key];
+                      const xp = state.attributeXp[key];
+                      const level = Math.floor(xp / 100) + 1;
+                      const pct = xp % 100;
 
-                    return (
-                      <div
-                        key={key}
-                        className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4"
-                      >
-                        <div className="flex items-baseline justify-between">
-                          <div>
-                            <div className="text-sm font-bold text-[var(--text-primary)]">
-                              {meta.label}
-                            </div>
-                            <div className="text-[11px] text-[var(--text-secondary)]">
-                              {meta.shortDesc}
-                            </div>
-                          </div>
-                          <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
-                            Nv. {level}
-                          </span>
-                        </div>
-
-                        {/* Segmented GTA-inspired stat bar */}
-                        <div className="mt-3 flex gap-1 h-2">
-                          {[0, 20, 40, 60, 80].map((threshold) => {
-                            const segFill = Math.max(
-                              0,
-                              Math.min(100, ((pct - threshold) / 20) * 100)
-                            );
-                            return (
-                              <div
-                                key={threshold}
-                                className="flex-1 rounded-full bg-[var(--bg-muted)] overflow-hidden"
-                              >
-                                <motion.div
-                                  className="h-full rounded-full"
-                                  style={{ backgroundColor: meta.colorVar }}
-                                  animate={{ width: `${segFill}%` }}
-                                  transition={{
-                                    type: "spring",
-                                    stiffness: 300,
-                                    damping: 30,
-                                  }}
-                                />
+                      return (
+                        <div
+                          key={key}
+                          className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4"
+                        >
+                          <div className="flex items-baseline justify-between">
+                            <div>
+                              <div className="text-sm font-bold text-[var(--text-primary)]">
+                                {meta.label}
                               </div>
-                            );
-                          })}
+                              <div className="text-[11px] text-[var(--text-secondary)]">
+                                {meta.shortDesc}
+                              </div>
+                            </div>
+                            <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
+                              {tr(locale, `Nv. ${level}`, `Lv. ${level}`)}
+                            </span>
+                          </div>
+
+                          {/* Segmented GTA-inspired stat bar */}
+                          <div className="mt-3 flex gap-1 h-2">
+                            {[0, 20, 40, 60, 80].map((threshold) => {
+                              const segFill = Math.max(
+                                0,
+                                Math.min(100, ((pct - threshold) / 20) * 100)
+                              );
+                              return (
+                                <div
+                                  key={threshold}
+                                  className="flex-1 rounded-full bg-[var(--bg-muted)] overflow-hidden"
+                                >
+                                  <motion.div
+                                    className="h-full rounded-full"
+                                    style={{ backgroundColor: meta.colorVar }}
+                                    animate={{ width: `${segFill}%` }}
+                                    transition={{
+                                      type: "spring",
+                                      stiffness: 300,
+                                      damping: 30,
+                                    }}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </div>
+                          <div className="mt-1.5 text-[11px] text-right tabular-nums text-[var(--text-tertiary)]">
+                            {tr(
+                              locale,
+                              `${pct}/100 XP siguiente nivel`,
+                              `${pct}/100 XP next level`
+                            )}
+                          </div>
                         </div>
-                        <div className="mt-1.5 text-[11px] text-right tabular-nums text-[var(--text-tertiary)]">
-                          {pct}/100 XP siguiente nivel
-                        </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    }
+                  )}
                 </div>
               </section>
 
               {/* Achievements Showcase */}
               <section className="space-y-3">
-                <div className="flex items-baseline justify-between">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <h2 className="text-base font-bold text-[var(--text-primary)]">
-                    Logros Desbloqueables ({unlockedCount}/{ACHIEVEMENTS_CATALOG.length})
+                    {tr(
+                      locale,
+                      `Logros Desbloqueables (${unlockedCount}/${localizedAchievements.length})`,
+                      `Unlockable Achievements (${unlockedCount}/${localizedAchievements.length})`
+                    )}
                   </h2>
                   <span className="text-xs text-[var(--text-secondary)]">
-                    Diseñados para premiar consistencia real
+                    {tr(
+                      locale,
+                      "Diseñados para premiar consistencia real",
+                      "Built to reward real consistency"
+                    )}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {ACHIEVEMENTS_CATALOG.map((ach) => {
+                  {localizedAchievements.map((ach) => {
                     const unlockedAt = state.unlockedAchievementIds[ach.id];
                     const isUnlocked = Boolean(unlockedAt);
 
@@ -490,8 +587,8 @@ export function ProgressHudView() {
                           )}
                         </span>
 
-                        <div>
-                          <div className="flex items-center gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
                             <h3 className="text-sm font-semibold text-[var(--text-primary)]">
                               {ach.title}
                             </h3>
@@ -506,11 +603,7 @@ export function ProgressHudView() {
                                     : "var(--medal-bronze)",
                               }}
                             >
-                              {ach.tier === "gold"
-                                ? "Oro"
-                                : ach.tier === "silver"
-                                ? "Plata"
-                                : "Bronce"}
+                              {getMedalLabel(ach.tier, locale)}
                             </span>
                           </div>
                           <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-snug">
@@ -526,13 +619,21 @@ export function ProgressHudView() {
               {/* Collapsible Secondary Disclosure for Active Science Modules & Health Connect */}
               <details className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-4 py-3 text-xs text-[var(--text-secondary)]">
                 <summary className="font-semibold text-[var(--text-primary)] cursor-pointer flex items-center gap-2">
-                  <HeartPulse className="w-4 h-4 text-[var(--accent-action)]" />
-                  Siguiente etapa preparada: Sincronización nativa con Google Health Connect
+                  <HeartPulse className="w-4 h-4 text-[var(--accent-action)] shrink-0" />
+                  <span>
+                    {tr(
+                      locale,
+                      "Siguiente etapa preparada: Sincronización nativa con Google Health Connect",
+                      "Next ready stage: Native Google Health Connect sync"
+                    )}
+                  </span>
                 </summary>
                 <p className="mt-2 leading-relaxed">
-                  Con Fuerza (Epley 1RM), <strong>Antropometría US Navy</strong>,{" "}
-                  <strong>Nutrición Científica (USDA + Open Food Facts)</strong> y Tablas de Evolución ya activas en MOB, la base PWA/Capacitor queda lista para enlazar pasos, sueño y actividad con{" "}
-                  <strong>Google Health Connect</strong> en Android.
+                  {tr(
+                    locale,
+                    "Con Fuerza (Epley 1RM), Antropometría US Navy, Nutrición Científica (ARGENFOODS + Open Food Facts + USDA) y Tablas de Evolución ya activas en MOB, la base PWA/Capacitor está lista para enlazar pasos, sueño y actividad con Google Health Connect en Android.",
+                    "With Strength (Epley 1RM), US Navy Anthropometry, Scientific Nutrition (ARGENFOODS + Open Food Facts + USDA), and Evolution Tables active in MOB, the PWA/Capacitor foundation is ready to link daily steps, sleep, and workouts with Google Health Connect on Android."
+                  )}
                 </p>
               </details>
             </div>
