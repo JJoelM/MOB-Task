@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { useMob } from "@/context/MobContext";
-import { ATTRIBUTE_META } from "@/lib/templates";
+import { getAttributeMeta, getMobEmotionMeta, tr } from "@/lib/i18n";
 
 let activeOverlayInstance: symbol | null = null;
 
@@ -25,6 +25,7 @@ const CLIMB_STEPS: Array<{ pct: number; delayMs: number }> = [
 
 export function MobKineticOverlays() {
   const {
+    locale,
     missionStamp,
     dismissMissionStamp,
     activeHundredMoment,
@@ -117,8 +118,16 @@ export function MobKineticOverlays() {
 
   if (!isPrimaryInstance) return null;
 
-  const stampAttrMeta =
-    missionStamp?.attribute ? ATTRIBUTE_META[missionStamp.attribute] : null;
+  const attributeMeta = getAttributeMeta(locale);
+  const stampAttrMeta = missionStamp?.attribute
+    ? attributeMeta[missionStamp.attribute]
+    : null;
+  const emotionMeta = activeHundredMoment
+    ? getMobEmotionMeta(locale)[activeHundredMoment.emotion]
+    : null;
+  const hundredTitle = emotionMeta?.title ?? activeHundredMoment?.title ?? "";
+  const hundredSubtitle =
+    emotionMeta?.subtitle ?? activeHundredMoment?.subtitle ?? "";
 
   return (
     <>
@@ -134,7 +143,11 @@ export function MobKineticOverlays() {
             <motion.button
               type="button"
               onClick={dismissMissionStamp}
-              aria-label="Cerrar sello de avance"
+              aria-label={tr(
+                locale,
+                "Cerrar sello de avance",
+                "Dismiss progress stamp"
+              )}
               initial={
                 shouldReduceMotion
                   ? { opacity: 0 }
@@ -246,7 +259,9 @@ export function MobKineticOverlays() {
                   className="w-3.5 h-3.5 text-[var(--accent-action)]"
                 />
                 <span>
-                  {revealed ? "Descarga Completa" : "Acumulación Límite"}
+                  {revealed
+                    ? tr(locale, "Descarga Completa", "Full Release")
+                    : tr(locale, "Acumulación Límite", "Peak Accumulation")}
                 </span>
               </div>
 
@@ -316,15 +331,19 @@ export function MobKineticOverlays() {
                       className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]"
                       style={{ fontFamily: "var(--font-display), sans-serif" }}
                     >
-                      {activeHundredMoment.title.toUpperCase()}
+                      {hundredTitle.toUpperCase()}
                     </h1>
 
                     <p className="mt-2.5 text-sm sm:text-base text-[var(--text-secondary)] leading-relaxed max-w-md mx-auto">
-                      {activeHundredMoment.subtitle}
+                      {hundredSubtitle}
                     </p>
 
                     <div className="mt-3 inline-block rounded-xl bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)]">
-                      Detonado al completar:{" "}
+                      {tr(
+                        locale,
+                        "Detonado al completar:",
+                        "Triggered by completing:"
+                      )}{" "}
                       <span className="font-semibold text-[var(--text-primary)]">
                         {activeHundredMoment.triggerAction}
                       </span>
@@ -337,7 +356,11 @@ export function MobKineticOverlays() {
                           <ShieldCheck className="w-4 h-4" aria-hidden="true" />
                         </div>
                         <span className="text-xs sm:text-sm font-semibold text-[var(--text-primary)]">
-                          Escudo de Inercia 24h activado
+                          {tr(
+                            locale,
+                            "Escudo de Inercia 24h activado",
+                            "24h Momentum Shield activated"
+                          )}
                         </span>
                       </div>
 
@@ -346,7 +369,11 @@ export function MobKineticOverlays() {
                           <Radio className="w-4 h-4" aria-hidden="true" />
                         </div>
                         <span className="text-xs sm:text-sm font-semibold text-[var(--text-primary)]">
-                          Onda de impulso enviada a tu Dúo y Crew
+                          {tr(
+                            locale,
+                            "Onda de impulso enviada a tu Dúo y Crew",
+                            "Momentum wave sent to your Duo & Crew"
+                          )}
                         </span>
                       </div>
 
@@ -355,7 +382,11 @@ export function MobKineticOverlays() {
                           <BookMarked className="w-4 h-4" aria-hidden="true" />
                         </div>
                         <span className="text-xs sm:text-sm font-semibold text-[var(--text-primary)]">
-                          Registrado en tu Bitácora de Momentos 100%
+                          {tr(
+                            locale,
+                            "Registrado en tu Bitácora de Momentos 100%",
+                            "Logged in your 100% Moments Logbook"
+                          )}
                         </span>
                       </div>
                     </div>
@@ -364,9 +395,15 @@ export function MobKineticOverlays() {
                       ref={continueBtnRef}
                       type="button"
                       onClick={acknowledgeHundredMoment}
-                      className="mt-7 w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--accent-action)] text-white px-6 py-3.5 text-sm font-semibold shadow-sm hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
+                      className="min-h-11 mt-7 w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--accent-action)] text-white px-6 py-3.5 text-sm font-semibold shadow-sm hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
                     >
-                      <span>Continuar desde 0% con nuevo impulso</span>
+                      <span>
+                        {tr(
+                          locale,
+                          "Continuar desde 0% con nuevo impulso",
+                          "Continue from 0% with fresh momentum"
+                        )}
+                      </span>
                       <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </motion.div>
