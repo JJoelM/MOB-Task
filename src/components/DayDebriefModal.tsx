@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { useMob } from "@/context/MobContext";
-import { formatHumanDate } from "@/lib/templates";
+import { formatLocalizedDate, getMedalLabel, tr } from "@/lib/i18n";
 
 export function DayDebriefModal({
   open,
@@ -22,7 +22,7 @@ export function DayDebriefModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const { state, todayKey, shieldActive, completeDayDebrief } = useMob();
+  const { state, locale, todayKey, shieldActive, completeDayDebrief } = useMob();
   const [tomorrowMission, setTomorrowMission] = useState("");
   const inputId = useId();
 
@@ -58,26 +58,54 @@ export function DayDebriefModal({
   const mainMissionDoneToday = todayTasks.some(
     (t) => t.isMainMission && t.completed
   );
-  let sdtHeadline = "Cierre consciente y mente despejada";
-  let sdtBody =
-    "Hacer pausa y ordenar el foco de mañana ya protege tu ritmo. Descansa sin culpa.";
+  let sdtHeadline = tr(
+    locale,
+    "Cierre consciente y mente despejada",
+    "Mindful close & clear head"
+  );
+  let sdtBody = tr(
+    locale,
+    "Hacer pausa y ordenar el foco de mañana ya protege tu ritmo. Descansá sin culpa.",
+    "Pausing to line up tomorrow's focus already protects your pace. Rest guilt-free."
+  );
 
   if (todayGold > 0 || mainMissionDoneToday || todayGymPrs > 0) {
-    sdtHeadline = "Jornada de alto impacto cumplida";
-    sdtBody =
-      "Cerraste prioridades clave con foco limpio. Tu esfuerzo de hoy empuja directo tu próximo 100%.";
+    sdtHeadline = tr(
+      locale,
+      "Jornada de alto impacto cumplida",
+      "High-impact shift completed"
+    );
+    sdtBody = tr(
+      locale,
+      "Cerraste prioridades clave con foco limpio. Tu esfuerzo de hoy empuja directo tu próximo 100%.",
+      "You closed key priorities with clean focus. Today's effort pushes straight toward your next 100%."
+    );
   } else if (
     todaySilver > 0 ||
     completedTasksCount > 0 ||
     todayGymSets.length >= 2
   ) {
-    sdtHeadline = "Trabajo constante que nunca traiciona";
-    sdtBody =
-      "Sostuviste un ritmo firme sin caer en el todo-o-nada. Cada bloque sumado consolida tu disciplina.";
+    sdtHeadline = tr(
+      locale,
+      "Trabajo constante que nunca traiciona",
+      "Steady effort that never betrays you"
+    );
+    sdtBody = tr(
+      locale,
+      "Sostuviste un ritmo firme sin caer en el todo-o-nada. Cada bloque sumado consolida tu disciplina.",
+      "You held a steady pace without falling into all-or-nothing. Every block compounds your discipline."
+    );
   } else if (todayBronze > 0 || todayGymSets.length > 0) {
-    sdtHeadline = "Club de Mejora · Piso mínimo protegido";
-    sdtBody =
-      "Aseguraste el piso mínimo: cero días perdidos. En días exigentes, un solo paso real vale oro.";
+    sdtHeadline = tr(
+      locale,
+      "Club de Mejora · Piso mínimo protegido",
+      "Body Improvement Club · Minimum floor held"
+    );
+    sdtBody = tr(
+      locale,
+      "Aseguraste el piso mínimo: cero días perdidos. En días exigentes, un solo paso real vale oro.",
+      "You protected your minimum floor: zero lost days. On tough days, one real step is worth gold."
+    );
   }
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -90,16 +118,20 @@ export function DayDebriefModal({
     <ModalDialog
       open={open}
       onClose={onClose}
-      title="Resumen de Cierre del Día"
-      subtitle={`${formatHumanDate(todayKey)} · Balance táctil y foco de mañana`}
+      title={tr(locale, "Resumen de Cierre del Día", "End-of-Day Debrief")}
+      subtitle={tr(
+        locale,
+        `${formatLocalizedDate(todayKey, locale)} · Balance táctil y foco de mañana`,
+        `${formatLocalizedDate(todayKey, locale)} · Tactile recap & tomorrow's focus`
+      )}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {/* Rockstar Mission-Debrief Medals Breakdown */}
         <section
-          aria-label="Medallas obtenidas hoy"
+          aria-label={tr(locale, "Medallas obtenidas hoy", "Medals earned today")}
           className="grid grid-cols-3 gap-2.5 text-center tabular-nums"
         >
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 min-w-0">
             <div
               className="text-xl font-bold"
               style={{
@@ -109,12 +141,12 @@ export function DayDebriefModal({
             >
               {todayBronze}
             </div>
-            <div className="text-[11px] font-semibold text-[var(--text-secondary)] mt-0.5">
-              Bronce
+            <div className="text-[11px] font-semibold text-[var(--text-secondary)] mt-0.5 truncate">
+              {getMedalLabel("bronze", locale)}
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 min-w-0">
             <div
               className="text-xl font-bold"
               style={{
@@ -124,12 +156,12 @@ export function DayDebriefModal({
             >
               {todaySilver}
             </div>
-            <div className="text-[11px] font-semibold text-[var(--text-secondary)] mt-0.5">
-              Plata
+            <div className="text-[11px] font-semibold text-[var(--text-secondary)] mt-0.5 truncate">
+              {getMedalLabel("silver", locale)}
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 min-w-0">
             <div
               className="text-xl font-bold"
               style={{
@@ -139,34 +171,38 @@ export function DayDebriefModal({
             >
               {todayGold}
             </div>
-            <div className="text-[11px] font-semibold text-[var(--text-secondary)] mt-0.5">
-              Oro
+            <div className="text-[11px] font-semibold text-[var(--text-secondary)] mt-0.5 truncate">
+              {getMedalLabel("gold", locale)}
             </div>
           </div>
         </section>
 
         {/* Key Operational Metrics Row: Tasks, Gym Sets, Momentum */}
         <section className="grid grid-cols-3 gap-2 tabular-nums">
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/55 p-3">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/55 p-3 min-w-0">
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
               <CheckCircle2
                 className="w-3.5 h-3.5 text-[var(--accent-action)] shrink-0"
                 aria-hidden="true"
               />
-              <span className="truncate">Tareas hoy</span>
+              <span className="truncate">
+                {tr(locale, "Tareas hoy", "Tasks today")}
+              </span>
             </div>
             <div className="text-base font-bold text-[var(--text-primary)] mt-1">
               {completedTasksCount} / {totalTasks}
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/55 p-3">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/55 p-3 min-w-0">
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
               <Dumbbell
                 className="w-3.5 h-3.5 text-[var(--accent-sage)] shrink-0"
                 aria-hidden="true"
               />
-              <span className="truncate">Series Gym</span>
+              <span className="truncate">
+                {tr(locale, "Series Gym", "Gym sets")}
+              </span>
             </div>
             <div className="text-base font-bold text-[var(--text-primary)] mt-1">
               {todayGymSets.length}
@@ -178,20 +214,22 @@ export function DayDebriefModal({
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/55 p-3">
+          <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/55 p-3 min-w-0">
             <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
               <TrendingUp
                 className="w-3.5 h-3.5 text-[var(--accent-sage)] shrink-0"
                 aria-hidden="true"
               />
-              <span className="truncate">Inercia</span>
+              <span className="truncate">
+                {tr(locale, "Inercia", "Momentum")}
+              </span>
             </div>
             <div className="text-base font-bold text-[var(--accent-sage)] mt-1 flex items-center gap-1">
               <span>{state.momentum}%</span>
               {shieldActive && (
                 <ShieldCheck
                   className="w-3.5 h-3.5 text-[var(--accent-sage)] shrink-0"
-                  aria-label="Escudo activo"
+                  aria-label={tr(locale, "Escudo activo", "Shield active")}
                 />
               )}
             </div>
@@ -212,7 +250,11 @@ export function DayDebriefModal({
               <span>MOB {state.mobCharge}%</span>
             </span>
             <span className="text-xs font-medium text-[var(--text-secondary)]">
-              Inercia estable: {state.momentum}%
+              {tr(
+                locale,
+                `Inercia estable: ${state.momentum}%`,
+                `Steady momentum: ${state.momentum}%`
+              )}
             </span>
           </div>
 
@@ -226,15 +268,26 @@ export function DayDebriefModal({
           </div>
 
           <p className="text-xs text-[var(--text-secondary)] mt-2 tabular-nums">
-            Faltan{" "}
-            <strong className="font-semibold text-[var(--text-primary)]">
-              {distanceToHundred}%
-            </strong>{" "}
-            para tu próximo 100%
+            {locale === "en" ? (
+              <>
+                <strong className="font-semibold text-[var(--text-primary)]">
+                  {distanceToHundred}%
+                </strong>{" "}
+                away from your next 100%
+              </>
+            ) : (
+              <>
+                Faltan{" "}
+                <strong className="font-semibold text-[var(--text-primary)]">
+                  {distanceToHundred}%
+                </strong>{" "}
+                para tu próximo 100%
+              </>
+            )}
             {!alreadyClosedToday && (
               <span className="text-[var(--accent-action)] font-semibold">
                 {" "}
-                · Cerrar hoy suma +4%
+                · {tr(locale, "Cerrar hoy suma +4%", "Closing today adds +4%")}
               </span>
             )}
           </p>
@@ -265,15 +318,26 @@ export function DayDebriefModal({
               className="w-3.5 h-3.5 text-[var(--accent-action)] shrink-0"
               aria-hidden="true"
             />
-            <span>Dejar lista mi Misión Principal #1 para mañana (opcional)</span>
+            <span>
+              {tr(
+                locale,
+                "Dejar lista mi Misión Principal #1 para mañana (opcional)",
+                "Line up tomorrow's #1 Main Mission (optional)"
+              )}
+            </span>
           </label>
           <input
             id={inputId}
+            name="tomorrowMission"
             type="text"
             value={tomorrowMission}
             onChange={(e) => setTomorrowMission(e.target.value)}
-            placeholder="Ej. Entregar propuesta clave antes de las 11:00..."
-            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none focus:border-[var(--accent-action)]"
+            placeholder={tr(
+              locale,
+              "Ej. Entregar propuesta clave antes de las 11:00...",
+              "e.g. Ship key proposal before 11:00..."
+            )}
+            className="min-w-0 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-base sm:text-sm text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:outline-none focus:border-[var(--accent-action)]"
           />
         </div>
 
@@ -282,20 +346,22 @@ export function DayDebriefModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-muted)] transition-colors cursor-pointer"
+            className="min-h-11 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-muted)] transition-colors cursor-pointer"
           >
-            Cancelar
+            {tr(locale, "Cancelar", "Cancel")}
           </button>
           <motion.button
             type="submit"
             whileTap={{ scale: 0.97 }}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold text-white transition-opacity hover:opacity-95 cursor-pointer ${
+            className={`min-h-11 px-4 py-2.5 rounded-xl text-xs font-bold text-white transition-opacity hover:opacity-95 cursor-pointer ${
               alreadyClosedToday
                 ? "bg-[var(--accent-sage)]"
                 : "bg-[var(--accent-action)]"
             }`}
           >
-            {!alreadyClosedToday ? "Consolidar Día (+4% MOB)" : "Guardar y cerrar"}
+            {!alreadyClosedToday
+              ? tr(locale, "Consolidar Día (+4% MOB)", "Lock in Day (+4% MOB)")
+              : tr(locale, "Guardar y cerrar", "Save & close")}
           </motion.button>
         </div>
       </form>

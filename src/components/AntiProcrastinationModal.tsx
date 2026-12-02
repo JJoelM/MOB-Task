@@ -6,6 +6,7 @@ import { TaskItem } from "@/types/mob";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 import { useMob } from "@/context/MobContext";
 import { getLocalDateKey } from "@/lib/templates";
+import { tr } from "@/lib/i18n";
 
 export function AntiProcrastinationModal({
   task,
@@ -16,6 +17,7 @@ export function AntiProcrastinationModal({
 }) {
   const {
     state,
+    locale,
     startMissionSession,
     applyMicroSteps,
     triggerDuoSosOnTask,
@@ -30,14 +32,36 @@ export function AntiProcrastinationModal({
   useEffect(() => {
     if (!task) return;
     setMode("menu");
-    setStep1(`Abrir lo necesario para "${task.title.slice(0, 28)}"`);
-    setStep2("Hacer el primer avance visible en 5 min");
-    setStep3("Dejar cerrado o anotado el siguiente paso");
-  }, [task]);
+    setStep1(
+      tr(
+        locale,
+        `Abrir lo necesario para "${task.title.slice(0, 28)}"`,
+        `Open what's needed for "${task.title.slice(0, 28)}"`
+      )
+    );
+    setStep2(
+      tr(
+        locale,
+        "Hacer el primer avance visible en 5 min",
+        "Make the first visible 5-min dent"
+      )
+    );
+    setStep3(
+      tr(
+        locale,
+        "Dejar cerrado o anotado el siguiente paso",
+        "Wrap up or jot down the next step"
+      )
+    );
+  }, [task, locale]);
 
   if (!task) {
     return (
-      <ModalDialog open={false} onClose={onClose} title="Desbloquear acción">
+      <ModalDialog
+        open={false}
+        onClose={onClose}
+        title={tr(locale, "Desbloquear acción", "Unstick action")}
+      >
         <div />
       </ModalDialog>
     );
@@ -47,7 +71,7 @@ export function AntiProcrastinationModal({
     startMissionSession({
       type: "task",
       itemId: task.id,
-      title: `Solo 2 min: ${task.title}`,
+      title: tr(locale, `Solo 2 min: ${task.title}`, `Just 2 min: ${task.title}`),
       targetMinutes: 2,
       tierTarget: "bronze",
       attribute: task.primaryAttribute,
@@ -75,8 +99,16 @@ export function AntiProcrastinationModal({
     <ModalDialog
       open={Boolean(task)}
       onClose={onClose}
-      title="¿Cuesta arrancar esta tarea?"
-      subtitle={`"${task.title}" · Elige cómo destrabarla sin culpa`}
+      title={tr(
+        locale,
+        "¿Cuesta arrancar esta tarea?",
+        "Hard to start this task?"
+      )}
+      subtitle={tr(
+        locale,
+        `"${task.title}" · Elegí cómo destrabarla sin culpa`,
+        `"${task.title}" · Pick a guilt-free way to unlock it`
+      )}
     >
       {mode === "menu" && (
         <div className="space-y-2.5">
@@ -87,14 +119,22 @@ export function AntiProcrastinationModal({
             className="w-full text-left p-3.5 rounded-2xl border border-[var(--accent-action)] bg-[var(--accent-action-soft)]/50 hover:bg-[var(--accent-action-soft)] transition-colors cursor-pointer flex items-start gap-3"
           >
             <span className="w-9 h-9 rounded-xl bg-[var(--accent-action)] text-white flex items-center justify-center shrink-0 mt-0.5">
-              <Flame className="w-4 h-4" />
+              <Flame className="w-4 h-4" aria-hidden="true" />
             </span>
             <div>
               <div className="text-sm font-bold text-[var(--text-primary)]">
-                Modo 2 Minutos (Asegurar Bronce)
+                {tr(
+                  locale,
+                  "Modo 2 Minutos (Asegurar Bronce)",
+                  "2-Minute Mode (Lock in Bronze)"
+                )}
               </div>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Haz solo 120 segundos ahora mismo. Si luego quieres parar, ya cuenta como victoria.
+                {tr(
+                  locale,
+                  "Hacé solo 120 segundos ahora mismo. Si después querés frenar, ya cuenta como victoria.",
+                  "Do just 120 seconds right now. Even if you stop right after, it counts as a real win."
+                )}
               </p>
             </div>
           </button>
@@ -106,14 +146,22 @@ export function AntiProcrastinationModal({
             className="w-full text-left p-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)] transition-colors cursor-pointer flex items-start gap-3"
           >
             <span className="w-9 h-9 rounded-xl bg-[var(--accent-focus-soft)] text-[var(--accent-focus)] flex items-center justify-center shrink-0 mt-0.5">
-              <ListTree className="w-4 h-4" />
+              <ListTree className="w-4 h-4" aria-hidden="true" />
             </span>
             <div>
               <div className="text-sm font-semibold text-[var(--text-primary)]">
-                Dividir en 3 micro-pasos ridículamente fáciles
+                {tr(
+                  locale,
+                  "Dividir en 3 micro-pasos ridículamente fáciles",
+                  "Break into 3 ridiculously easy micro-steps"
+                )}
               </div>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Cuando algo se siente grande, el cerebro lo esquiva. Rómpelo en partes chicas.
+                {tr(
+                  locale,
+                  "Cuando algo se siente gigante, el cerebro lo esquiva. Partilo en pedazos chicos.",
+                  "When a task feels huge, the brain dodges it. Slice it into tiny steps."
+                )}
               </p>
             </div>
           </button>
@@ -126,14 +174,22 @@ export function AntiProcrastinationModal({
               className="w-full text-left p-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-sage)] transition-colors cursor-pointer flex items-start gap-3"
             >
               <span className="w-9 h-9 rounded-xl bg-[var(--accent-sage-soft)] text-[var(--accent-sage)] flex items-center justify-center shrink-0 mt-0.5">
-                <Users className="w-4 h-4" />
+                <Users className="w-4 h-4" aria-hidden="true" />
               </span>
               <div>
                 <div className="text-sm font-semibold text-[var(--text-primary)]">
-                  Pedir SOS a {state.duo.partnerName} (15 min Co-op)
+                  {tr(
+                    locale,
+                    `Pedir SOS a ${state.duo.partnerName} (15 min Co-op)`,
+                    `Send SOS to ${state.duo.partnerName} (15 min Co-op)`
+                  )}
                 </div>
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                  Avisa a tu Dúo y activa un bloque compartido de 15 minutos para acompañarte.
+                  {tr(
+                    locale,
+                    "Avisá a tu Dúo y activá un bloque compartido de 15 minutos para acompañarte.",
+                    "Ping your Duo and start a shared 15-minute body-doubling block together."
+                  )}
                 </p>
               </div>
             </button>
@@ -146,14 +202,18 @@ export function AntiProcrastinationModal({
             className="w-full text-left p-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--border-strong)] transition-colors cursor-pointer flex items-start gap-3"
           >
             <span className="w-9 h-9 rounded-xl bg-[var(--bg-muted)] text-[var(--text-secondary)] flex items-center justify-center shrink-0 mt-0.5">
-              <CalendarClock className="w-4 h-4" />
+              <CalendarClock className="w-4 h-4" aria-hidden="true" />
             </span>
             <div>
               <div className="text-sm font-semibold text-[var(--text-primary)]">
-                Reprogramar con intención
+                {tr(locale, "Reprogramar con intención", "Reschedule intentionally")}
               </div>
               <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Hoy genuinamente no toca. Muévela de fecha protegiendo tu foco actual.
+                {tr(
+                  locale,
+                  "Hoy genuinamente no toca. Movela de fecha protegiendo tu foco actual.",
+                  "Today genuinely isn't the day. Move it cleanly while protecting your current focus."
+                )}
               </p>
             </div>
           </button>
@@ -163,42 +223,49 @@ export function AntiProcrastinationModal({
       {mode === "steps" && (
         <form onSubmit={handleSaveSteps} className="space-y-3">
           <p className="text-xs text-[var(--text-secondary)]">
-            Edita o confirma estos 3 micro-pasos para verlos directo en tu tarjeta:
+            {tr(
+              locale,
+              "Editá o confirmá estos 3 micro-pasos para verlos directo en tu tarjeta:",
+              "Edit or confirm these 3 micro-steps to place them right on your card:"
+            )}
           </p>
           <input
             type="text"
+            aria-label={tr(locale, "Micro-paso 1", "Micro-step 1")}
             value={step1}
             onChange={(e) => setStep1(e.target.value)}
-            placeholder="Paso 1 (ej. Abrir documento)"
-            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+            placeholder={tr(locale, "Paso 1 (ej. Abrir documento)", "Step 1 (e.g. Open document)")}
+            className="min-w-0 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-base sm:text-sm"
           />
           <input
             type="text"
+            aria-label={tr(locale, "Micro-paso 2", "Micro-step 2")}
             value={step2}
             onChange={(e) => setStep2(e.target.value)}
-            placeholder="Paso 2"
-            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+            placeholder={tr(locale, "Paso 2", "Step 2")}
+            className="min-w-0 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-base sm:text-sm"
           />
           <input
             type="text"
+            aria-label={tr(locale, "Micro-paso 3", "Micro-step 3")}
             value={step3}
             onChange={(e) => setStep3(e.target.value)}
-            placeholder="Paso 3"
-            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+            placeholder={tr(locale, "Paso 3", "Step 3")}
+            className="min-w-0 w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-base sm:text-sm"
           />
           <div className="flex justify-between pt-2">
             <button
               type="button"
               onClick={() => setMode("menu")}
-              className="text-xs font-medium text-[var(--text-secondary)] px-3 py-2 cursor-pointer"
+              className="min-h-11 text-xs font-medium text-[var(--text-secondary)] px-3 py-2 cursor-pointer"
             >
-              Volver
+              {tr(locale, "Volver", "Back")}
             </button>
             <button
               type="submit"
-              className="rounded-xl bg-[var(--accent-action)] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
+              className="min-h-11 rounded-xl bg-[var(--accent-action)] text-white px-4 py-2 text-xs font-semibold cursor-pointer"
             >
-              Guardar micro-pasos
+              {tr(locale, "Guardar micro-pasos", "Save micro-steps")}
             </button>
           </div>
         </form>
@@ -207,7 +274,11 @@ export function AntiProcrastinationModal({
       {mode === "reschedule" && (
         <div className="space-y-3">
           <p className="text-xs text-[var(--text-secondary)]">
-            ¿Cuándo tendrás energía real para tomarla?
+            {tr(
+              locale,
+              "¿Cuándo vas a tener energía real para encararla?",
+              "When will you realistically have energy to tackle it?"
+            )}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <button
@@ -215,24 +286,36 @@ export function AntiProcrastinationModal({
               onClick={() => handleMoveDate(1)}
               className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-action)] p-3 text-left cursor-pointer"
             >
-              <div className="text-sm font-semibold">Mañana</div>
-              <div className="text-[11px] text-[var(--text-secondary)]">Fresco a primera hora</div>
+              <div className="text-sm font-semibold">
+                {tr(locale, "Mañana", "Tomorrow")}
+              </div>
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                {tr(locale, "Fresco a primera hora", "Fresh first thing")}
+              </div>
             </button>
             <button
               type="button"
               onClick={() => handleMoveDate(2)}
               className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-action)] p-3 text-left cursor-pointer"
             >
-              <div className="text-sm font-semibold">En 2 días</div>
-              <div className="text-[11px] text-[var(--text-secondary)]">Dar margen real</div>
+              <div className="text-sm font-semibold">
+                {tr(locale, "En 2 días", "In 2 days")}
+              </div>
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                {tr(locale, "Dar margen real", "Give real breathing room")}
+              </div>
             </button>
             <button
               type="button"
               onClick={() => handleMoveDate(7)}
               className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-action)] p-3 text-left cursor-pointer"
             >
-              <div className="text-sm font-semibold">Próxima semana</div>
-              <div className="text-[11px] text-[var(--text-secondary)]">Sacar del ruido actual</div>
+              <div className="text-sm font-semibold">
+                {tr(locale, "Próxima semana", "Next week")}
+              </div>
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                {tr(locale, "Sacar del ruido actual", "Clear from this week's noise")}
+              </div>
             </button>
           </div>
           <button
@@ -240,7 +323,7 @@ export function AntiProcrastinationModal({
             onClick={() => setMode("menu")}
             className="text-xs font-medium text-[var(--text-secondary)] px-2 py-1 cursor-pointer"
           >
-            ← Volver a opciones
+            {tr(locale, "← Volver a opciones", "← Back to options")}
           </button>
         </div>
       )}
