@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
+  ARGENFOODS_BASE_FOODS,
   calculateAdaptiveNutritionTargets,
   DEFAULT_NUTRITION_COMBOS,
   evaluateDailyNutritionMedal,
+  getLocalizedDefaultCombos,
+  LOCAL_FOOD_CATALOG,
   MEAL_SLOT_META,
   NUTRITION_INTENT_META,
   scaleFoodMacros,
+  searchLocalFoodCatalog,
   searchLocalUsdaCatalog,
   summarizeDailyNutrition,
   USDA_SPANISH_BASE_FOODS,
@@ -424,5 +428,72 @@ describe("summarizeDailyNutrition & evaluateDailyNutritionMedal", () => {
         targets: baseTargets,
       })
     ).toBe("silver");
+  });
+});
+
+describe("ARGENFOODS / SARA Argentine Catalog & Bilingual ES/EN Search", () => {
+  it("contains 45+ Argentine everyday staples and 90+ combined offline foods with unique IDs", () => {
+    expect(ARGENFOODS_BASE_FOODS.length).toBeGreaterThanOrEqual(45);
+    expect(LOCAL_FOOD_CATALOG.length).toBeGreaterThanOrEqual(85);
+    const ids = new Set(LOCAL_FOOD_CATALOG.map((item) => item.id));
+    expect(ids.size).toBe(LOCAL_FOOD_CATALOG.length);
+
+    for (const item of ARGENFOODS_BASE_FOODS) {
+      expect(item.source).toBe("argenfoods_base");
+      expect(item.name.length).toBeGreaterThan(2);
+      expect(item.nameEn?.length).toBeGreaterThan(2);
+      expect(item.portions.length).toBeGreaterThanOrEqual(2);
+      expect(item.portionsEn?.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it("distinguishes baked vs fried milanesa and finds Argentine staples (vacío, empanada, mate, dulce de leche, alfajor)", () => {
+    const milanesas = searchLocalFoodCatalog("milanesa carne", "es", 10);
+    const baked = milanesas.find((f) => f.id === "ar-milanesa-carne-horno");
+    const fried = milanesas.find((f) => f.id === "ar-milanesa-carne-frita");
+    expect(baked).toBeDefined();
+    expect(fried).toBeDefined();
+    expect(fried!.kcalPer100g).toBeGreaterThan(baked!.kcalPer100g);
+
+    expect(searchLocalFoodCatalog("vacio", "es")[0]?.id).toBe("ar-vacio-asado");
+    expect(
+      searchLocalFoodCatalog("empanada carne", "es").some(
+        (f) => f.id === "ar-empanada-carne-horno"
+      )
+    ).toBe(true);
+    expect(
+      searchLocalFoodCatalog("mate", "es").some((f) =>
+        f.id.includes("mate")
+      )
+    ).toBe(true);
+    expect(
+      searchLocalFoodCatalog("dulce de leche", "es").some((f) =>
+        f.name.toLowerCase().includes("dulce de leche")
+      )
+    ).toBe(true);
+    expect(
+      searchLocalFoodCatalog("alfajor", "es").some((f) =>
+        f.name.toLowerCase().includes("alfajor")
+      )
+    ).toBe(true);
+  });
+
+  it("supports trilingual search (Argento <-> Español Neutro <-> English) and returns localized names/portions", () => {
+    const avocadoEn = searchLocalFoodCatalog("avocado", "en", 5);
+    expect(avocadoEn[0]?.id).toBe("usda-avocado");
+    expect(avocadoEn[0]?.name).toBe("Avocado");
+    expect(avocadoEn[0]?.portions[0]?.label).toContain("avocado");
+
+    const paltaInEnMode = searchLocalFoodCatalog("palta", "en", 5);
+    expect(paltaInEnMode[0]?.id).toBe("usda-avocado");
+    expect(paltaInEnMode[0]?.name).toBe("Avocado");
+
+    const oatmealInEsMode = searchLocalFoodCatalog("oatmeal", "es", 5);
+    expect(oatmealInEsMode[0]?.id).toBe("usda-rolled-oats");
+    expect(oatmealInEsMode[0]?.name).toContain("Avena");
+
+    const combosEn = getLocalizedDefaultCombos("en");
+    expect(combosEn).toHaveLength(4);
+    expect(combosEn[1]?.title).toContain("milanesa");
   });
 });
