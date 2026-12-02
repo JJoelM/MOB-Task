@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   Activity,
@@ -15,20 +15,28 @@ import {
   Utensils,
   X,
 } from "lucide-react";
-import { NavSection } from "@/types/mob";
+import { AttributeKey, NavSection } from "@/types/mob";
 import { useMob } from "@/context/MobContext";
 import { summarizeDailyNutrition } from "@/lib/nutrition-domain";
-import { ATTRIBUTE_META } from "@/lib/templates";
+import {
+  getAttributeMeta,
+  getNavLabel,
+  getNavShortLabel,
+  tr,
+} from "@/lib/i18n";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { MobKineticOverlays } from "@/components/MobKineticOverlays";
 import { soundEngine } from "@/lib/sound";
 
-const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: "today", label: "Hoy", icon: CheckCircle2 },
-  { id: "plan", label: "Planificar", icon: CalendarRange },
-  { id: "nutrition", label: "Nutrición", icon: Utensils },
-  { id: "progress", label: "Progreso", icon: Activity },
-  { id: "bonds", label: "Vínculos", icon: Users },
+const NAV_ITEMS: {
+  id: NavSection;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: "today", icon: CheckCircle2 },
+  { id: "plan", icon: CalendarRange },
+  { id: "nutrition", icon: Utensils },
+  { id: "progress", icon: Activity },
+  { id: "bonds", icon: Users },
 ];
 
 export function AppShell({
@@ -42,6 +50,7 @@ export function AppShell({
 }) {
   const {
     state,
+    locale,
     todayKey,
     toasts,
     dismissToast,
@@ -52,7 +61,14 @@ export function AppShell({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [rightHudOpen, setRightHudOpen] = useState(true);
 
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.title = `${getNavLabel(activeNav, locale)} | MOB`;
+    }
+  }, [activeNav, locale]);
+
   const isNearHundred = state.mobCharge >= 95;
+  const attributeMeta = getAttributeMeta(locale);
 
   const handleOpenMobHud = () => {
     soundEngine.playTap();
@@ -72,6 +88,8 @@ export function AppShell({
   const todayNutrition = summarizeDailyNutrition(state.nutritionLogs, todayKey);
   const todayNutritionMedal = state.nutritionMedalByDate[todayKey];
 
+  const displayName = state.userName || tr(locale, "Jugador", "Player");
+
   return (
     <div className="min-h-dvh w-full max-w-full flex flex-col lg:flex-row bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {/* Desktop Left Sidebar */}
@@ -81,7 +99,11 @@ export function AppShell({
             <button
               type="button"
               onClick={handleOpenMobHud}
-              aria-label={`MOB ${state.mobCharge}% — Ver medidor en Progreso`}
+              aria-label={tr(
+                locale,
+                `MOB ${state.mobCharge}% — Ver medidor en Progreso`,
+                `MOB ${state.mobCharge}% — View meter in Progress`
+              )}
               className="flex items-center gap-2.5 text-left rounded-xl p-1 -ml-1 hover:bg-[var(--bg-muted)]/70 transition-colors cursor-pointer min-w-0"
             >
               <div className="w-8 h-8 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] flex items-center justify-center font-bold text-sm shrink-0">
@@ -115,7 +137,7 @@ export function AppShell({
                   />
                 </div>
                 <span className="text-[11px] text-[var(--text-tertiary)] block mt-1 truncate">
-                  Hola, {state.userName || "Jugador"}
+                  {tr(locale, `Hola, ${displayName}`, `Hi, ${displayName}`)}
                 </span>
               </div>
             </button>
@@ -123,17 +145,21 @@ export function AppShell({
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              aria-label="Abrir ajustes"
+              aria-label={tr(locale, "Abrir ajustes", "Open settings")}
               className="p-2 rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-muted)] transition-colors cursor-pointer shrink-0"
             >
               <Settings2 className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
-          <nav aria-label="Navegación principal" className="space-y-1">
+          <nav
+            aria-label={tr(locale, "Secciones principales", "Primary")}
+            className="space-y-1"
+          >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = activeNav === item.id;
+              const label = getNavLabel(item.id, locale);
               return (
                 <button
                   key={item.id}
@@ -161,7 +187,7 @@ export function AppShell({
                       isActive ? "text-[var(--accent-action)]" : ""
                     }`}
                   />
-                  <span>{item.label}</span>
+                  <span>{label}</span>
                   {item.id === "nutrition" &&
                     (todayNutritionMedal || todayNutrition.proteinG > 0) && (
                       <span
@@ -197,7 +223,7 @@ export function AppShell({
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
           <div className="flex items-center justify-between text-xs gap-1">
             <span className="font-medium text-[var(--text-secondary)] tabular-nums">
-              Inercia estable ·{" "}
+              {tr(locale, "Inercia estable", "Steady momentum")} ·{" "}
               <strong className="font-bold text-[var(--accent-sage)]">
                 {state.momentum}%
               </strong>
@@ -214,11 +240,17 @@ export function AppShell({
           {shieldActive && (
             <div className="mt-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[var(--accent-sage-soft)] text-[var(--accent-sage)] text-[10px] font-semibold">
               <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span>Protegida 24h por Zona 100%</span>
+              <span>
+                {tr(locale, "Protegida 24h por Zona 100%", "24h Shield from 100% Zone")}
+              </span>
             </div>
           )}
           <p className="text-[11px] text-[var(--text-tertiary)] mt-1.5">
-            No cae a cero: cada Bronce suma impulso.
+            {tr(
+              locale,
+              "No cae a cero: cada Bronce suma impulso.",
+              "Never drops to zero: every Bronze builds momentum."
+            )}
           </p>
         </div>
       </aside>
@@ -228,7 +260,11 @@ export function AppShell({
         <button
           type="button"
           onClick={handleOpenMobHud}
-          aria-label={`MOB ${state.mobCharge}% — Ir a Progreso`}
+          aria-label={tr(
+            locale,
+            `MOB ${state.mobCharge}% — Ir a Progreso`,
+            `MOB ${state.mobCharge}% — Go to Progress`
+          )}
           className="flex items-center gap-2 text-left rounded-xl py-1 pr-1.5 cursor-pointer"
         >
           <div className="w-7 h-7 rounded-lg bg-[var(--text-primary)] text-[var(--bg-canvas)] flex items-center justify-center font-bold text-xs shrink-0">
@@ -270,14 +306,14 @@ export function AppShell({
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--accent-sage-soft)] text-[var(--accent-sage)] border border-[var(--accent-sage)]/25 text-[11px] font-semibold cursor-pointer"
             >
               <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span>Escudo 100%</span>
+              <span>{tr(locale, "Escudo 100%", "100% Shield")}</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={() => setSettingsOpen(true)}
-            aria-label="Ajustes"
+            aria-label={tr(locale, "Ajustes", "Settings")}
             className="p-2 rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-card)] cursor-pointer"
           >
             <Settings2 className="w-4 h-4" aria-hidden="true" />
@@ -296,11 +332,13 @@ export function AppShell({
             >
               {rightHudOpen ? (
                 <>
-                  <PanelRightClose className="w-3.5 h-3.5" /> Ocultar panel lateral
+                  <PanelRightClose className="w-3.5 h-3.5" aria-hidden="true" />{" "}
+                  {tr(locale, "Ocultar panel lateral", "Hide side panel")}
                 </>
               ) : (
                 <>
-                  <PanelRightOpen className="w-3.5 h-3.5" /> Mostrar HUD y Dúo
+                  <PanelRightOpen className="w-3.5 h-3.5" aria-hidden="true" />{" "}
+                  {tr(locale, "Mostrar HUD y Dúo", "Show HUD & Duo")}
                 </>
               )}
             </button>
@@ -315,7 +353,7 @@ export function AppShell({
             <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <div className="flex items-baseline justify-between">
                 <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Pulso de Hoy
+                  {tr(locale, "Pulso de Hoy", "Today's Pulse")}
                 </span>
                 <span className="text-2xl font-bold tabular-nums text-[var(--text-primary)]">
                   {myTodayPct}%
@@ -329,13 +367,16 @@ export function AppShell({
                 />
               </div>
               <div className="mt-2 text-xs text-[var(--text-secondary)] tabular-nums">
-                {todayHabitLogsCount}/{todayHabitsCount} hábitos · {todayTasksDone}/
-                {todayTasks.length} tareas
+                {tr(
+                  locale,
+                  `${todayHabitLogsCount}/${todayHabitsCount} hábitos · ${todayTasksDone}/${todayTasks.length} tareas`,
+                  `${todayHabitLogsCount}/${todayHabitsCount} habits · ${todayTasksDone}/${todayTasks.length} tasks`
+                )}
               </div>
               <div className="mt-3 pt-3 border-t border-[var(--border-subtle)] flex flex-col gap-1.5">
                 <div className="flex items-center justify-between text-xs tabular-nums">
                   <span className="text-[var(--text-secondary)] font-medium">
-                    Inercia estable ·{" "}
+                    {tr(locale, "Inercia estable", "Steady momentum")} ·{" "}
                     <strong className="font-bold text-[var(--accent-sage)]">
                       {state.momentum}%
                     </strong>
@@ -344,33 +385,45 @@ export function AppShell({
                 {shieldActive && (
                   <div className="inline-flex items-center gap-1 self-start px-2 py-0.5 rounded-md bg-[var(--accent-sage-soft)] text-[var(--accent-sage)] text-[11px] font-semibold">
                     <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    <span>Protegida 24h por Zona 100%</span>
+                    <span>
+                      {tr(
+                        locale,
+                        "Protegida 24h por Zona 100%",
+                        "24h Shield from 100% Zone"
+                      )}
+                    </span>
                   </div>
                 )}
               </div>
             </section>
 
-            {/* Live Duo Sync Card (Lucia & Jason Sync) */}
+            {/* Live Duo Sync Card */}
             <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-[var(--accent-sage)]" />
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                    Dúo · {state.duo.partnerName}
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-2 h-2 rounded-full bg-[var(--accent-sage)] shrink-0" />
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] truncate">
+                    {tr(locale, "Dúo", "Duo")} · {state.duo.partnerName}
                   </span>
                 </div>
-                <span className="text-xs font-bold tabular-nums text-[var(--accent-sage)]">
-                  {state.duo.duoSynergyDays}d sincronía
+                <span className="text-xs font-bold tabular-nums text-[var(--accent-sage)] shrink-0">
+                  {tr(
+                    locale,
+                    `${state.duo.duoSynergyDays}d sincronía`,
+                    `${state.duo.duoSynergyDays}d sync`
+                  )}
                 </span>
               </div>
 
               <div className="mt-3 grid grid-cols-2 gap-2 text-xs tabular-nums">
-                <div className="rounded-xl bg-[var(--bg-canvas)] p-2.5 border border-[var(--border-subtle)]">
-                  <div className="text-[var(--text-tertiary)]">Tú hoy</div>
+                <div className="rounded-xl bg-[var(--bg-canvas)] p-2.5 border border-[var(--border-subtle)] min-w-0">
+                  <div className="text-[var(--text-tertiary)] truncate">
+                    {tr(locale, "Vos hoy", "You today")}
+                  </div>
                   <div className="text-base font-bold mt-0.5">{myTodayPct}%</div>
                 </div>
-                <div className="rounded-xl bg-[var(--bg-canvas)] p-2.5 border border-[var(--border-subtle)]">
-                  <div className="text-[var(--text-tertiary)]">
+                <div className="rounded-xl bg-[var(--bg-canvas)] p-2.5 border border-[var(--border-subtle)] min-w-0">
+                  <div className="text-[var(--text-tertiary)] truncate">
                     {state.duo.partnerName}
                   </div>
                   <div className="text-base font-bold mt-0.5">
@@ -381,47 +434,57 @@ export function AppShell({
 
               <button
                 type="button"
-                onClick={() => sendDuoNudge("¡Te mando impulso para cerrar el día!")}
+                onClick={() =>
+                  sendDuoNudge(
+                    tr(
+                      locale,
+                      "¡Te mando impulso para cerrar el día!",
+                      "Sending you momentum to close out the day!"
+                    )
+                  )
+                }
                 className="mt-3 w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-action)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] transition-colors cursor-pointer"
               >
-                <Send className="w-3.5 h-3.5 text-[var(--accent-action)]" />
-                Enviar toque rápido
+                <Send
+                  className="w-3.5 h-3.5 text-[var(--accent-action)]"
+                  aria-hidden="true"
+                />
+                {tr(locale, "Enviar toque rápido", "Send quick nudge")}
               </button>
             </section>
 
             {/* Mini Live Attributes HUD */}
             <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
               <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] block mb-3">
-                Atributos Vivos
+                {tr(locale, "Atributos Vivos", "Live Attributes")}
               </span>
               <div className="space-y-2.5">
-                {(Object.keys(ATTRIBUTE_META) as Array<keyof typeof ATTRIBUTE_META>).map(
-                  (key) => {
-                    const xp = state.attributeXp[key];
-                    const level = Math.floor(xp / 100) + 1;
-                    const pct = xp % 100;
-                    return (
-                      <div key={key}>
-                        <div className="flex justify-between text-xs mb-1 tabular-nums">
-                          <span className="font-medium text-[var(--text-primary)]">
-                            {ATTRIBUTE_META[key].label}
-                          </span>
-                          <span className="text-[var(--text-secondary)]">
-                            Nv.{level} · {pct}%
-                          </span>
-                        </div>
-                        <div className="h-1.5 rounded-full bg-[var(--bg-muted)] overflow-hidden">
-                          <motion.div
-                            className="h-full rounded-full"
-                            style={{ backgroundColor: ATTRIBUTE_META[key].colorVar }}
-                            animate={{ width: `${pct}%` }}
-                            transition={{ type: "spring", stiffness: 300, damping: 28 }}
-                          />
-                        </div>
+                {(Object.keys(attributeMeta) as AttributeKey[]).map((key) => {
+                  const xp = state.attributeXp[key];
+                  const level = Math.floor(xp / 100) + 1;
+                  const pct = xp % 100;
+                  return (
+                    <div key={key}>
+                      <div className="flex justify-between text-xs mb-1 tabular-nums">
+                        <span className="font-medium text-[var(--text-primary)]">
+                          {attributeMeta[key].label}
+                        </span>
+                        <span className="text-[var(--text-secondary)]">
+                          {tr(locale, "Nv.", "Lv.")}
+                          {level} · {pct}%
+                        </span>
                       </div>
-                    );
-                  }
-                )}
+                      <div className="h-1.5 rounded-full bg-[var(--bg-muted)] overflow-hidden">
+                        <motion.div
+                          className="h-full rounded-full"
+                          style={{ backgroundColor: attributeMeta[key].colorVar }}
+                          animate={{ width: `${pct}%` }}
+                          transition={{ type: "spring", stiffness: 300, damping: 28 }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           </aside>
@@ -430,15 +493,15 @@ export function AppShell({
 
       {/* Mobile Bottom Tab Bar (<11% dvh, thumb-reachable, 5 compact columns, safe-area aware) */}
       <nav
-        aria-label="Navegación móvil"
+        aria-label={tr(locale, "Secciones móviles", "Mobile tabs")}
         className="lg:hidden fixed bottom-0 left-0 right-0 z-20 w-full max-w-full border-t border-[var(--border-subtle)] bg-[var(--bg-card)]/96 backdrop-blur-md px-1 sm:px-2 pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))]"
       >
         <div className="grid grid-cols-5 gap-0.5 sm:gap-1 w-full max-w-lg mx-auto">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = activeNav === item.id;
-            const mobileShortLabel =
-              item.id === "plan" ? "Plan" : item.label;
+            const fullLabel = getNavLabel(item.id, locale);
+            const mobileShortLabel = getNavShortLabel(item.id, locale);
             return (
               <button
                 key={item.id}
@@ -462,7 +525,7 @@ export function AppShell({
                   />
                 )}
                 <Icon className="w-4 h-4 mb-0.5 shrink-0" aria-hidden="true" />
-                <span className="sr-only">{item.label}</span>
+                <span className="sr-only">{fullLabel}</span>
                 <span
                   aria-hidden="true"
                   className="select-none block w-full truncate text-center leading-tight sm:hidden"
@@ -473,7 +536,7 @@ export function AppShell({
                   aria-hidden="true"
                   className="select-none hidden sm:block w-full truncate text-center leading-tight"
                 >
-                  {item.label}
+                  {fullLabel}
                 </span>
               </button>
             );
@@ -495,7 +558,7 @@ export function AppShell({
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
               className="pointer-events-auto rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-4 py-3 shadow-lg flex items-start justify-between gap-3"
             >
-              <div>
+              <div className="min-w-0">
                 <div className="text-xs font-bold text-[var(--text-primary)] flex items-center gap-1.5">
                   <span
                     className="w-2 h-2 rounded-full shrink-0"
@@ -508,10 +571,10 @@ export function AppShell({
                           : "var(--accent-sage)",
                     }}
                   />
-                  {t.title}
+                  <span className="break-words">{t.title}</span>
                 </div>
                 {t.subtitle && (
-                  <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-snug">
+                  <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-snug break-words">
                     {t.subtitle}
                   </p>
                 )}
@@ -519,10 +582,10 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => dismissToast(t.id)}
-                aria-label="Cerrar notificación"
-                className="text-[var(--text-tertiary)] hover:text-[var(--text-primary)] p-0.5 cursor-pointer"
+                aria-label={tr(locale, "Cerrar notificación", "Dismiss notification")}
+                className="text-[var(--text-tertiary)] hover:text-[var(--text-primary)] p-0.5 cursor-pointer shrink-0"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             </motion.div>
           ))}

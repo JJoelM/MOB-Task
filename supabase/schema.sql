@@ -1,13 +1,15 @@
 -- =============================================================================
--- MOB — Esquema PostgreSQL + RLS + Realtime para Supabase (MVP + Base Fase 2)
+-- MOB — Esquema PostgreSQL + RLS + Realtime para Supabase (Ciclo #5 Cloud + AR)
+-- Idempotente: seguro de ejecutar múltiples veces en Supabase SQL Editor.
 -- =============================================================================
 
 create extension if not exists "pgcrypto";
 
--- 1. Perfiles de usuario (Inercia SDT + Medidor MOB 0->100% + 4 Atributos estilo GTA)
+-- 1. Perfiles de usuario (Idioma ES/EN + Inercia SDT + Medidor MOB 0->100% + Atributos)
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   display_name text not null default 'Jugador',
+  locale text not null default 'es' check (locale in ('es', 'en')),
   momentum_score int not null default 42 check (momentum_score between 0 and 100),
   mob_charge int not null default 82 check (mob_charge between 0 and 99),
   mob_cycle_sources jsonb not null default '{"determinacion": 24, "coraje": 18, "vinculo": 16, "claridad": 24}'::jsonb,
@@ -18,7 +20,27 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
--- 2. Hábitos calibrados por niveles Bronce / Plata / Oro
+alter table public.profiles add column if not exists locale text not null default 'es';
+
+-- 2. Respaldo y sincronización multi-dispositivo del estado Local-First de MOB
+create table if not exists public.user_state_snapshots (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  state_payload jsonb not null default '{}'::jsonb,
+  client_updated_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+-- 3. Salas cooperativas Dúo / Amigos por código compartido (ej. MOB-4K9P)
+-- Comparte únicamente métricas públicas (% del día, etapas de Operación Dúo y saludos),
+-- manteniendo medidas corporales y nutrición 100% privadas en user_state_snapshots.
+create table if not exists public.duo_shared_rooms (
+  room_code text primary key,
+  updated_by uuid references auth.users(id) on delete set null,
+  summary_payload jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+-- 4. Hábitos calibrados por niveles Bronce / Plata / Oro
 create table if not exists public.habits (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -33,7 +55,7 @@ create table if not exists public.habits (
   created_at timestamptz not null default now()
 );
 
--- 3. Registros diarios de hábitos
+-- 5. Registros diarios de hábitos
 create table if not exists public.habit_logs (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -46,7 +68,7 @@ create table if not exists public.habit_logs (
   unique (habit_id, log_date)
 );
 
--- 4. Tareas y Misiones Principales / Micro-pasos anti-aplazamiento
+-- 6. Tareas y Misiones Principales / Micro-pasos anti-aplazamiento
 create table if not exists public.tasks (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -63,7 +85,7 @@ create table if not exists public.tasks (
   created_at timestamptz not null default now()
 );
 
--- 5. Vínculo 1-a-1 Dúo (estilo Lucía y Jason)
+-- 7. Vínculo 1-a-1 Dúo y Crew de amigos
 create table if not exists public.duo_links (
   id uuid primary key default gen_random_uuid(),
   user_a uuid not null references public.profiles(id) on delete cascade,
@@ -74,7 +96,6 @@ create table if not exists public.duo_links (
   unique (user_a, user_b)
 );
 
--- 6. Crew de amigos (privacidad por defecto: comparte solo % y medallas, nunca tareas privadas)
 create table if not exists public.crews (
   id uuid primary key default gen_random_uuid(),
   name text not null,
@@ -90,9 +111,7 @@ create table if not exists public.crew_members (
   primary key (crew_id, user_id)
 );
 
--- =============================================================================
--- RESERVADO FASE 2: Antropometría US Navy + Fuerza (Gym) + Nutrición (USDA / OFF)
--- =============================================================================
+-- 8. Antropometría US Navy + Fuerza (Gym) + Nutrición (ARGENFOODS / OFF AR / USDA)
 create table if not exists public.body_metrics_phase2 (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
@@ -146,7 +165,7 @@ create table if not exists public.nutrition_logs_phase2 (
   user_id uuid not null references public.profiles(id) on delete cascade,
   logged_date date not null default current_date,
   meal_slot text not null default 'lunch' check (meal_slot in ('breakfast', 'lunch', 'snack', 'dinner')),
-  source text not null check (source in ('usda_base', 'open_food_facts', 'usda_api', 'custom')),
+  source text not null check (source in ('argenfoods_base', 'usda_base', 'open_food_facts_ar', 'open_food_facts', 'usda_api', 'custom')),
   external_id text,
   brand text,
   food_name text not null,
@@ -168,7 +187,10 @@ create table if not exists public.water_logs (
   unique (user_id, logged_date)
 );
 
+-- Row Level Security (RLS)
 alter table public.profiles enable row level security;
+alter table public.user_state_snapshots enable row level security;
+alter table public.duo_shared_rooms enable row level security;
 alter table public.habits enable row level security;
 alter table public.habit_logs enable row level security;
 alter table public.tasks enable row level security;
@@ -178,12 +200,50 @@ alter table public.gym_sets enable row level security;
 alter table public.nutrition_logs_phase2 enable row level security;
 alter table public.water_logs enable row level security;
 
-create policy "Users manage own profile" on public.profiles for all using (auth.uid() = id);
-create policy "Users manage own habits" on public.habits for all using (auth.uid() = user_id);
-create policy "Users manage own habit logs" on public.habit_logs for all using (auth.uid() = user_id);
-create policy "Users manage own tasks" on public.tasks for all using (auth.uid() = user_id);
-create policy "Users manage own body metrics" on public.body_metrics_phase2 for all using (auth.uid() = user_id);
-create policy "Users manage own gym exercises" on public.gym_exercises for all using (auth.uid() = user_id);
-create policy "Users manage own gym sets" on public.gym_sets for all using (auth.uid() = user_id);
-create policy "Users manage own nutrition logs" on public.nutrition_logs_phase2 for all using (auth.uid() = user_id);
-create policy "Users manage own water logs" on public.water_logs for all using (auth.uid() = user_id);
+drop policy if exists "Users manage own profile" on public.profiles;
+create policy "Users manage own profile" on public.profiles for all using (auth.uid() = id) with check (auth.uid() = id);
+
+drop policy if exists "Users manage own state snapshot" on public.user_state_snapshots;
+create policy "Users manage own state snapshot" on public.user_state_snapshots for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Authenticated users collaborate in duo rooms" on public.duo_shared_rooms;
+create policy "Authenticated users collaborate in duo rooms" on public.duo_shared_rooms for all to authenticated using (true) with check (true);
+
+drop policy if exists "Users manage own habits" on public.habits;
+create policy "Users manage own habits" on public.habits for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage own habit logs" on public.habit_logs;
+create policy "Users manage own habit logs" on public.habit_logs for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage own tasks" on public.tasks;
+create policy "Users manage own tasks" on public.tasks for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage own body metrics" on public.body_metrics_phase2;
+create policy "Users manage own body metrics" on public.body_metrics_phase2 for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage own gym exercises" on public.gym_exercises;
+create policy "Users manage own gym exercises" on public.gym_exercises for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage own gym sets" on public.gym_sets;
+create policy "Users manage own gym sets" on public.gym_sets for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage own nutrition logs" on public.nutrition_logs_phase2;
+create policy "Users manage own nutrition logs" on public.nutrition_logs_phase2 for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Users manage own water logs" on public.water_logs;
+create policy "Users manage own water logs" on public.water_logs for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'duo_shared_rooms'
+  ) then
+    alter publication supabase_realtime add table public.duo_shared_rooms;
+  end if;
+exception when others then
+  -- Safe fallback if publication is managed differently in custom setups
+  null;
+end $$;

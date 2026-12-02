@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
-import { FoodCatalogItem } from "@/types/mob";
+import { AppLocale, FoodCatalogItem } from "@/types/mob";
 import {
+  isArgentineBarcode,
   MOB_NUTRITION_USER_AGENT,
   normalizeOpenFoodFactsProduct,
   normalizeUsdaFdcFood,
   NutritionSearchApiResponse,
+  rankRegionalFoodItems,
   sanitizeBarcode,
 } from "@/lib/nutrition-api";
 
@@ -12,13 +14,55 @@ const UPSTREAM_TIMEOUT_MS = 7000;
 const MAX_COMBINED_ITEMS = 14;
 
 const OFF_PRODUCT_FIELDS =
-  "code,product_name,product_name_es,generic_name,brands,nutriscore_grade,serving_size,serving_quantity,nutriments";
+  "code,product_name,product_name_es,product_name_en,generic_name,brands,countries_tags,nutriscore_grade,serving_size,serving_quantity,nutriments";
 
-const OFFLINE_FALLBACK_MESSAGE =
-  "Sin respuesta externa momentánea; usa los resultados base USDA instantáneos o crea el alimento manual.";
+const MESSAGES: Record<
+  AppLocale,
+  {
+    offlineFallback: string;
+    barcodeNotFound: string;
+    invalidRequest: string;
+    emptySearch: string;
+  }
+> = {
+  es: {
+    offlineFallback:
+      "Sin respuesta externa momentánea; usa los resultados base USDA instantáneos o crea el alimento manual.",
+    barcodeNotFound:
+      "No se encontró ese código de barras en Open Food Facts.",
+    invalidRequest:
+      "Proporciona una búsqueda de al menos 2 caracteres (`q`) o un código de barras válido de 8 a 14 dígitos (`barcode`).",
+    emptySearch:
+      "No se encontraron alimentos externos para esa búsqueda; prueba con los resultados base USDA o carga manual.",
+  },
+  en: {
+    offlineFallback:
+      "External nutrition service temporarily unavailable; use instant base foods or add a custom item.",
+    barcodeNotFound: "Barcode not found in Open Food Facts.",
+    invalidRequest:
+      "Provide a search query of at least 2 characters (`q`) or a valid 8 to 14 digit barcode (`barcode`).",
+    emptySearch:
+      "No external foods found for that search; try instant base foods or add a custom item.",
+  },
+};
 
-const BARCODE_NOT_FOUND_MESSAGE =
-  "No se encontró ese código de barras en Open Food Facts.";
+function resolveLocale(raw: string | null): AppLocale {
+  return raw?.trim().toLowerCase() === "en" ? "en" : "es";
+}
+
+function localizeFoodItem(
+  item: FoodCatalogItem,
+  locale: AppLocale
+): FoodCatalogItem {
+  if (locale !== "en") {
+    return item;
+  }
+  return {
+    ...item,
+    name: item.nameEn || item.name,
+    portions: item.portionsEn || item.portions,
+  };
+}
 
 function jsonResponse(
   body: NutritionSearchApiResponse,
@@ -47,9 +91,11 @@ function deduplicateFoodItems(items: FoodCatalogItem[]): FoodCatalogItem[] {
 }
 
 async function fetchOpenFoodFactsByBarcode(
-  cleanBarcode: string
+  cleanBarcode: string,
+  locale: AppLocale
 ): Promise<NextResponse<NutritionSearchApiResponse>> {
-  const url = `https://world.openfoodfacts.org/api/v2/product/${cleanBarcode}.json?fields=${OFF_PRODUCT_FIELDS}`;
+  const messages = MESSAGES[locale];
+  const url = `https://ar.openfoodfacts.org/api/v2/product/${cleanBarcode}.json?fields=${OFF_PRODUCT_FIELDS}`;
 
   try {
     const response = await fetch(url, {
@@ -65,7 +111,7 @@ async function fetchOpenFoodFactsByBarcode(
       return jsonResponse({
         items: [],
         sourceUsed: "open_food_facts_barcode",
-        message: BARCODE_NOT_FOUND_MESSAGE,
+        message: messages.barcodeNotFound,
       });
     }
 
@@ -73,7 +119,7 @@ async function fetchOpenFoodFactsByBarcode(
       return jsonResponse({
         items: [],
         sourceUsed: "offline_fallback",
-        message: OFFLINE_FALLBACK_MESSAGE,
+        message: messages.offlineFallback,
       });
     }
 
@@ -84,26 +130,33 @@ async function fetchOpenFoodFactsByBarcode(
         ? (payload.product as Record<string, unknown>)
         : null;
 
-    const item =
+    const normalized =
       statusFlag !== 0 &&
       statusFlag !== "0" &&
       rawProduct !== null
-        ? normalizeOpenFoodFactsProduct({
-            code: payload.code ?? cleanBarcode,
-            ...rawProduct,
-          })
+        ? normalizeOpenFoodFactsProduct(
+            {
+              code: payload.code ?? cleanBarcode,
+              ...rawProduct,
+            },
+            {
+              fromArgentinaNode: isArgentineBarcode(cleanBarcode),
+            }
+          )
         : null;
+
+    const item = normalized ? localizeFoodItem(normalized, locale) : null;
 
     return jsonResponse({
       items: item ? [item] : [],
       sourceUsed: "open_food_facts_barcode",
-      ...(item ? {} : { message: BARCODE_NOT_FOUND_MESSAGE }),
+      ...(item ? {} : { message: messages.barcodeNotFound }),
     });
   } catch {
     return jsonResponse({
       items: [],
       sourceUsed: "offline_fallback",
-      message: OFFLINE_FALLBACK_MESSAGE,
+      message: messages.offlineFallback,
     });
   }
 }
@@ -113,10 +166,17 @@ interface UpstreamResult {
   items: FoodCatalogItem[];
 }
 
-async function queryOpenFoodFactsText(query: string): Promise<UpstreamResult> {
-  const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(
+async function queryOpenFoodFactsNodeText(
+  query: string,
+  options: { fromArgentinaNode: boolean }
+): Promise<UpstreamResult> {
+  const host = options.fromArgentinaNode
+    ? "ar.openfoodfacts.org"
+    : "world.openfoodfacts.org";
+  const localeParam = options.fromArgentinaNode ? "&lc=es" : "";
+  const url = `https://${host}/cgi/search.pl?search_terms=${encodeURIComponent(
     query
-  )}&search_simple=1&action=process&json=1&page_size=12&fields=${OFF_PRODUCT_FIELDS}`;
+  )}&search_simple=1&action=process&json=1${localeParam}&page_size=10&fields=${OFF_PRODUCT_FIELDS}`;
 
   try {
     const response = await fetch(url, {
@@ -139,7 +199,8 @@ async function queryOpenFoodFactsText(query: string): Promise<UpstreamResult> {
     for (const raw of rawProducts) {
       if (raw && typeof raw === "object") {
         const item = normalizeOpenFoodFactsProduct(
-          raw as Record<string, unknown>
+          raw as Record<string, unknown>,
+          { fromArgentinaNode: options.fromArgentinaNode }
         );
         if (item) {
           normalized.push(item);
@@ -198,6 +259,8 @@ export async function GET(
   request: Request
 ): Promise<NextResponse<NutritionSearchApiResponse>> {
   const { searchParams } = new URL(request.url);
+  const locale = resolveLocale(searchParams.get("locale"));
+  const messages = MESSAGES[locale];
   const rawBarcode = searchParams.get("barcode");
   const rawQuery = searchParams.get("q");
 
@@ -207,7 +270,7 @@ export async function GET(
       : null;
 
   if (cleanBarcode) {
-    return fetchOpenFoodFactsByBarcode(cleanBarcode);
+    return fetchOpenFoodFactsByBarcode(cleanBarcode, locale);
   }
 
   const trimmedQuery = rawQuery ? rawQuery.trim() : "";
@@ -216,8 +279,7 @@ export async function GET(
       {
         items: [],
         sourceUsed: "invalid_request",
-        message:
-          "Proporciona una búsqueda de al menos 2 caracteres (`q`) o un código de barras válido de 8 a 14 dígitos (`barcode`).",
+        message: messages.invalidRequest,
       },
       400
     );
@@ -229,28 +291,34 @@ export async function GET(
     ""
   ).trim();
 
-  const [offResult, usdaResult] = await Promise.all([
-    queryOpenFoodFactsText(trimmedQuery),
+  const [offArResult, offWorldResult, usdaResult] = await Promise.all([
+    queryOpenFoodFactsNodeText(trimmedQuery, { fromArgentinaNode: true }),
+    queryOpenFoodFactsNodeText(trimmedQuery, { fromArgentinaNode: false }),
     usdaApiKey
       ? queryUsdaFdcText(trimmedQuery, usdaApiKey)
       : Promise.resolve<UpstreamResult | null>(null),
   ]);
 
-  const offOk = offResult.ok;
+  const offOk = offArResult.ok || offWorldResult.ok;
   const usdaOk = usdaResult?.ok ?? false;
 
   if (!offOk && !usdaOk) {
     return jsonResponse({
       items: [],
       sourceUsed: "offline_fallback",
-      message: OFFLINE_FALLBACK_MESSAGE,
+      message: messages.offlineFallback,
     });
   }
 
-  const combined = deduplicateFoodItems([
-    ...offResult.items,
+  const deduped = deduplicateFoodItems([
+    ...offArResult.items,
+    ...offWorldResult.items,
     ...(usdaResult?.items ?? []),
-  ]).slice(0, MAX_COMBINED_ITEMS);
+  ]);
+
+  const ranked = rankRegionalFoodItems(deduped, trimmedQuery, locale)
+    .slice(0, MAX_COMBINED_ITEMS)
+    .map((item) => localizeFoodItem(item, locale));
 
   const sourceUsed =
     offOk && usdaOk
@@ -260,13 +328,8 @@ export async function GET(
         : "usda_api";
 
   return jsonResponse({
-    items: combined,
+    items: ranked,
     sourceUsed,
-    ...(combined.length === 0
-      ? {
-          message:
-            "No se encontraron alimentos externos para esa búsqueda; prueba con los resultados base USDA o carga manual.",
-        }
-      : {}),
+    ...(ranked.length === 0 ? { message: messages.emptySearch } : {}),
   });
 }

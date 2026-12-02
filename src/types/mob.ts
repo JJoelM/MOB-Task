@@ -1,5 +1,7 @@
 export const APP_NAME = "MOB";
 
+export type AppLocale = "es" | "en";
+
 export type AttributeKey = "energia" | "fuerza" | "enfoque" | "disciplina";
 
 export type TimeOfDay = "morning" | "afternoon" | "evening" | "anytime";
@@ -18,7 +20,9 @@ export interface NutritionPortionPreset {
 }
 
 export type NutritionFoodSource =
+  | "argenfoods_base"
   | "usda_base"
+  | "open_food_facts_ar"
   | "open_food_facts"
   | "usda_api"
   | "custom";
@@ -29,6 +33,7 @@ export interface FoodCatalogItem {
   externalId?: string;
   barcode?: string;
   name: string;
+  nameEn?: string;
   brand?: string;
   kcalPer100g: number;
   proteinPer100g: number;
@@ -37,6 +42,7 @@ export interface FoodCatalogItem {
   fiberPer100g?: number;
   nutriScore?: "a" | "b" | "c" | "d" | "e";
   portions: NutritionPortionPreset[];
+  portionsEn?: NutritionPortionPreset[];
 }
 
 export interface NutritionLogEntry {
@@ -320,6 +326,7 @@ export interface DuoOperationState {
 }
 
 export interface MobState {
+  locale: AppLocale;
   onboarded: boolean;
   userName: string;
   momentum: number; // 0 - 100 (Inercia no punitiva)

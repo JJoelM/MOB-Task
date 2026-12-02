@@ -27,10 +27,10 @@ import {
   Utensils,
 } from "lucide-react";
 import {
+  AppLocale,
   FoodCatalogItem,
   MealSlot,
   MedalTier,
-  NutritionFoodSource,
   NutritionGoalIntent,
   NutritionPortionPreset,
 } from "@/types/mob";
@@ -38,13 +38,18 @@ import { useMob } from "@/context/MobContext";
 import {
   DEFAULT_NUTRITION_COMBOS,
   evaluateDailyNutritionMedal,
-  MEAL_SLOT_META,
-  NUTRITION_INTENT_META,
   scaleFoodMacros,
-  searchLocalUsdaCatalog,
+  searchLocalFoodCatalog,
   summarizeDailyNutrition,
 } from "@/lib/nutrition-domain";
-import { formatHumanDate } from "@/lib/templates";
+import {
+  formatLocalizedDate,
+  getFoodSourceBadge,
+  getMealSlotMeta,
+  getMedalLabel,
+  getNutritionIntentMeta,
+  tr,
+} from "@/lib/i18n";
 import { ModalDialog } from "@/components/ui/ModalDialog";
 
 type NutritionEntryMode = "search" | "barcode" | "manual";
@@ -70,53 +75,100 @@ interface BarcodeDetectorConstructor {
 const GOAL_INTENT_ORDER: NutritionGoalIntent[] = ["recomp", "cut", "bulk"];
 const MEAL_SLOT_ORDER: MealSlot[] = ["breakfast", "lunch", "snack", "dinner"];
 
-const SLOT_SHORT_LABELS: Record<MealSlot, string> = {
-  breakfast: "Desayuno",
-  lunch: "Almuerzo",
-  snack: "Merienda",
-  dinner: "Cena",
-};
+function getSlotShortLabels(locale: AppLocale): Record<MealSlot, string> {
+  if (locale === "en") {
+    return {
+      breakfast: "Breakfast",
+      lunch: "Lunch",
+      snack: "Snack",
+      dinner: "Dinner",
+    };
+  }
+  return {
+    breakfast: "Desayuno",
+    lunch: "Almuerzo",
+    snack: "Merienda",
+    dinner: "Cena",
+  };
+}
 
-const ENTRY_MODE_OPTIONS: Array<{
+function getEntryModeOptions(locale: AppLocale): Array<{
   id: NutritionEntryMode;
   label: string;
   hint: string;
-}> = [
-  {
-    id: "search",
-    label: "Buscar alimento",
-    hint: "USDA 0ms + Supermercado",
-  },
-  {
-    id: "barcode",
-    label: "Código de barras (EAN)",
-    hint: "8–14 dígitos o cámara",
-  },
-  {
-    id: "manual",
-    label: "Alimento manual",
-    hint: "Carga libre rápida",
-  },
-];
+}> {
+  if (locale === "en") {
+    return [
+      {
+        id: "search",
+        label: "Search food",
+        hint: "0ms AR/USDA + Supermarket",
+      },
+      {
+        id: "barcode",
+        label: "Barcode (EAN / UPC)",
+        hint: "8–14 digits or camera",
+      },
+      {
+        id: "manual",
+        label: "Custom food",
+        hint: "Quick manual entry",
+      },
+    ];
+  }
+  return [
+    {
+      id: "search",
+      label: "Buscar alimento",
+      hint: "ARGENFOODS/USDA 0ms + Súper",
+    },
+    {
+      id: "barcode",
+      label: "Código de barras (EAN)",
+      hint: "8–14 dígitos o cámara",
+    },
+    {
+      id: "manual",
+      label: "Alimento manual",
+      hint: "Carga libre rápida",
+    },
+  ];
+}
 
 const DEFAULT_COMBO_IDS = new Set(DEFAULT_NUTRITION_COMBOS.map((c) => c.id));
 
-const MEDAL_BADGE_META: Record<
+const DEFAULT_COMBO_EN_TITLES: Record<string, string> = {
+  "combo-eggs-toast": "Scrambled eggs + whole-wheat toast",
+  "combo-chicken-rice": "Grilled chicken breast + rice & salad",
+  "combo-yogurt-oats": "Plain yogurt + oats & banana",
+  "combo-tuna-avocado": "Canned tuna + avocado & rice",
+  "combo-mate-toast": "Mate + toast with light cream cheese & eggs",
+  "combo-milanesa-salad": "Baked beef milanesa + tomato salad",
+};
+
+function getLocalizedComboTitle(
+  combo: { id: string; title: string },
+  locale: AppLocale
+): string {
+  if (locale === "en" && DEFAULT_COMBO_EN_TITLES[combo.id]) {
+    return DEFAULT_COMBO_EN_TITLES[combo.id];
+  }
+  return combo.title;
+}
+
+const MEDAL_BADGE_STYLES: Record<
   MedalTier,
-  { label: string; bgVar: string; textClass: string }
+  { bgVar: string; textClass: string }
 > = {
   bronze: {
-    label: "Bronce",
     bgVar: "var(--medal-bronze)",
     textClass: "text-white",
   },
   silver: {
-    label: "Plata",
     bgVar: "var(--medal-silver)",
     textClass: "text-white",
   },
   gold: {
-    label: "Oro",
     bgVar: "var(--medal-gold)",
     textClass: "text-white",
   },
@@ -126,13 +178,6 @@ const MEDAL_RANK: Record<MedalTier, number> = {
   bronze: 1,
   silver: 2,
   gold: 3,
-};
-
-const SOURCE_LABELS: Record<NutritionFoodSource, string> = {
-  usda_base: "USDA Base Español",
-  open_food_facts: "Open Food Facts",
-  usda_api: "USDA FoodData",
-  custom: "Personalizado",
 };
 
 function getCurrentHourMealSlot(): MealSlot {
@@ -154,10 +199,33 @@ function parseNonNegativeDecimal(raw: string): number {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }
 
-function getEffectivePortions(food: FoodCatalogItem): NutritionPortionPreset[] {
+function resolveLocalizedFood(
+  item: FoodCatalogItem,
+  locale: AppLocale
+): {
+  displayFoodName: string;
+  displayPortions: NutritionPortionPreset[];
+} {
+  const displayFoodName =
+    locale === "en" && item.nameEn ? item.nameEn : item.name;
+  const displayPortions =
+    locale === "en" && item.portionsEn ? item.portionsEn : item.portions;
+  return { displayFoodName, displayPortions };
+}
+
+function getEffectivePortions(
+  food: FoodCatalogItem,
+  locale: AppLocale
+): NutritionPortionPreset[] {
+  const { displayPortions } = resolveLocalizedFood(food, locale);
   const base =
-    Array.isArray(food.portions) && food.portions.length > 0
-      ? food.portions
+    Array.isArray(displayPortions) && displayPortions.length > 0
+      ? displayPortions
+      : locale === "en"
+      ? [
+          { label: "1 serving", grams: 150 },
+          { label: "1 cup", grams: 200 },
+        ]
       : [
           { label: "1 porción", grams: 150 },
           { label: "1 taza", grams: 200 },
@@ -193,6 +261,7 @@ function NutriScoreBadge({ score }: { score?: FoodCatalogItem["nutriScore"] }) {
 export function NutritionView() {
   const {
     state,
+    locale,
     todayKey,
     nutritionTargets,
     setNutritionIntent,
@@ -204,11 +273,19 @@ export function NutritionView() {
     addWaterMl,
   } = useMob();
 
+  const slotShortLabels = useMemo(() => getSlotShortLabels(locale), [locale]);
+  const mealSlotMeta = useMemo(() => getMealSlotMeta(locale), [locale]);
+  const nutritionIntentMeta = useMemo(
+    () => getNutritionIntentMeta(locale),
+    [locale]
+  );
+  const entryModeOptions = useMemo(() => getEntryModeOptions(locale), [locale]);
+
   // Active meal slot & entry mode (SSR-safe default, synced to local hour on mount)
   const [activeMealSlot, setActiveMealSlot] = useState<MealSlot>("breakfast");
   const [entryMode, setEntryMode] = useState<NutritionEntryMode>("search");
 
-  // Search state (local 0ms USDA + remote Open Food Facts)
+  // Search state (local 0ms ARGENFOODS/USDA + remote Open Food Facts)
   const [foodQuery, setFoodQuery] = useState("");
   const [foodQueryError, setFoodQueryError] = useState<string | null>(null);
   const [remoteResults, setRemoteResults] = useState<FoodCatalogItem[]>([]);
@@ -233,7 +310,9 @@ export function NutritionView() {
 
   // Manual food entry state
   const [manualName, setManualName] = useState("");
-  const [manualPortionLabel, setManualPortionLabel] = useState("1 porción");
+  const [manualPortionLabel, setManualPortionLabel] = useState(() =>
+    locale === "en" ? "1 serving" : "1 porción"
+  );
   const [manualGramsStr, setManualGramsStr] = useState("100");
   const [manualKcalStr, setManualKcalStr] = useState("");
   const [manualProteinStr, setManualProteinStr] = useState("");
@@ -296,6 +375,15 @@ export function NutritionView() {
       Boolean(navigator.mediaDevices?.getUserMedia);
     setSupportsBarcodeCamera(supported);
   }, []);
+
+  // Keep default untouched manual portion label synced when user toggles language
+  useEffect(() => {
+    setManualPortionLabel((prev) => {
+      if (locale === "en" && prev === "1 porción") return "1 serving";
+      if (locale === "es" && prev === "1 serving") return "1 porción";
+      return prev;
+    });
+  }, [locale]);
 
   // Daily summary, medal, and water metrics
   const todaySummary = useMemo(
@@ -374,16 +462,16 @@ export function NutritionView() {
 
   const activeSlotLogs = logsByMealSlot[activeMealSlot];
 
-  // Instant 0ms local USDA search results
+  // Instant 0ms local ARGENFOODS / USDA search results
   const localUsdaMatches = useMemo(
-    () => searchLocalUsdaCatalog(foodQuery, 8),
-    [foodQuery]
+    () => searchLocalFoodCatalog(foodQuery, locale, 10),
+    [foodQuery, locale]
   );
 
   // Open Portion & Gram Drawer for a selected FoodCatalogItem
   const openPortionDrawer = useCallback(
     (food: FoodCatalogItem) => {
-      const portions = getEffectivePortions(food);
+      const portions = getEffectivePortions(food, locale);
       const firstPreset = portions[0] ?? { label: "100 g", grams: 100 };
       setSelectedFood(food);
       setPortionGramsStr(String(firstPreset.grams));
@@ -391,7 +479,7 @@ export function NutritionView() {
       setPortionModalSlot(activeMealSlot);
       setPortionError(null);
     },
-    [activeMealSlot]
+    [activeMealSlot, locale]
   );
 
   // Barcode API lookup helper (reused by form submit & camera scan)
@@ -403,7 +491,7 @@ export function NutritionView() {
 
       try {
         const res = await fetch(
-          `/api/nutrition/search?barcode=${encodeURIComponent(cleanCode)}`,
+          `/api/nutrition/search?barcode=${encodeURIComponent(cleanCode)}&locale=${encodeURIComponent(locale)}`,
           { method: "GET" }
         );
         const data = (await res
@@ -414,7 +502,11 @@ export function NutritionView() {
           setBarcodeResults([]);
           setBarcodeMessage(
             data.message ??
-              "No pudimos consultar el código en este momento. Puedes usar búsqueda base o carga manual."
+              tr(
+                locale,
+                "No pudimos consultar el código en este momento. Puedes usar búsqueda base o carga manual.",
+                "Couldn't look up that barcode right now. You can use base search or custom food entry."
+              )
           );
           return;
         }
@@ -424,7 +516,11 @@ export function NutritionView() {
         setBarcodeMessage(
           data.message ??
             (items.length === 0
-              ? `Sin coincidencias para el código ${cleanCode}. Puedes cargarlo en Alimento manual.`
+              ? tr(
+                  locale,
+                  `Sin coincidencias para el código ${cleanCode}. Puedes cargarlo en Alimento manual.`,
+                  `No matches found for barcode ${cleanCode}. You can add it via Custom food.`
+                )
               : null)
         );
 
@@ -434,13 +530,17 @@ export function NutritionView() {
       } catch {
         setBarcodeResults([]);
         setBarcodeMessage(
-          "Sin conexión con el catálogo de códigos ahora mismo. El catálogo base y carga manual siguen activos."
+          tr(
+            locale,
+            "Sin conexión con el catálogo de códigos ahora mismo. El catálogo base y carga manual siguen activos.",
+            "Barcode catalog offline right now. Instant base catalog and custom food entry remain active."
+          )
         );
       } finally {
         setIsLookingUpBarcode(false);
       }
     },
-    [openPortionDrawer]
+    [locale, openPortionDrawer]
   );
 
   // Camera lifecycle when camera modal opens/closes
@@ -452,14 +552,24 @@ export function NutritionView() {
     let scanTimer: ReturnType<typeof setTimeout> | null = null;
 
     const startScanner = async () => {
-      setCameraStatusMessage("Apunta la cámara al código de barras del envase…");
+      setCameraStatusMessage(
+        tr(
+          locale,
+          "Apunta la cámara al código de barras del envase…",
+          "Point your camera at the package barcode…"
+        )
+      );
       try {
         const DetectorCtor = (
           window as unknown as { BarcodeDetector?: BarcodeDetectorConstructor }
         ).BarcodeDetector;
         if (!DetectorCtor) {
           setCameraStatusMessage(
-            "El lector nativo no está disponible en este navegador."
+            tr(
+              locale,
+              "El lector nativo no está disponible en este navegador.",
+              "Native barcode scanner is not available in this browser."
+            )
           );
           return;
         }
@@ -513,7 +623,11 @@ export function NutritionView() {
       } catch {
         if (!cancelled) {
           setCameraStatusMessage(
-            "No se pudo acceder a la cámara. Revisa los permisos o escribe el código EAN manualmente."
+            tr(
+              locale,
+              "No se pudo acceder a la cámara. Revisa los permisos o escribe el código EAN manualmente.",
+              "Could not access the camera. Check permissions or type the EAN/UPC code manually."
+            )
           );
         }
       }
@@ -528,7 +642,7 @@ export function NutritionView() {
         stream.getTracks().forEach((track) => track.stop());
       }
     };
-  }, [isCameraModalOpen, supportsBarcodeCamera, executeBarcodeLookup]);
+  }, [isCameraModalOpen, supportsBarcodeCamera, executeBarcodeLookup, locale]);
 
   // Remote Open Food Facts search handler
   const handleRemoteFoodSearch = async (e: React.FormEvent) => {
@@ -536,7 +650,11 @@ export function NutritionView() {
     const trimmed = foodQuery.trim();
     if (trimmed.length < 2) {
       setFoodQueryError(
-        "Escribe al menos 2 letras para buscar marcas o productos de supermercado."
+        tr(
+          locale,
+          "Escribe al menos 2 letras para buscar marcas o productos de supermercado.",
+          "Type at least 2 characters to search brands or supermarket products."
+        )
       );
       foodQueryInputRef.current?.focus();
       return;
@@ -549,7 +667,7 @@ export function NutritionView() {
 
     try {
       const res = await fetch(
-        `/api/nutrition/search?q=${encodeURIComponent(trimmed)}`,
+        `/api/nutrition/search?q=${encodeURIComponent(trimmed)}&locale=${encodeURIComponent(locale)}`,
         { method: "GET" }
       );
       const data = (await res
@@ -560,7 +678,11 @@ export function NutritionView() {
         setRemoteResults([]);
         setRemoteMessage(
           data.message ??
-            "El catálogo remoto tardó en responder. Tus resultados USDA Base siguen listos arriba."
+            tr(
+              locale,
+              "El catálogo remoto tardó en responder. Tus resultados base siguen listos arriba.",
+              "Remote catalog took too long to respond. Your instant base results remain ready above."
+            )
         );
         return;
       }
@@ -570,13 +692,21 @@ export function NutritionView() {
       setRemoteMessage(
         data.message ??
           (items.length === 0
-            ? `No encontramos marcas externas para "${trimmed}". Puedes elegir un alimento base arriba o cargarlo manualmente.`
+            ? tr(
+                locale,
+                `No encontramos marcas externas para "${trimmed}". Puedes elegir un alimento base arriba o cargarlo manualmente.`,
+                `No external brands found for "${trimmed}". Pick a base food above or enter it manually.`
+              )
             : null)
       );
     } catch {
       setRemoteResults([]);
       setRemoteMessage(
-        "Modo sin conexión remota: usa los resultados instantáneos USDA Base o Alimento manual."
+        tr(
+          locale,
+          "Modo sin conexión remota: usa los resultados instantáneos ARGENFOODS/USDA o Alimento manual.",
+          "Offline mode: use instant ARGENFOODS/USDA results above or Custom food."
+        )
       );
     } finally {
       setIsSearchingRemote(false);
@@ -587,7 +717,11 @@ export function NutritionView() {
   const validateBarcode = (value: string): string | null => {
     const clean = value.trim();
     if (!/^[0-9]{8,14}$/.test(clean)) {
-      return "Ingresa entre 8 y 14 dígitos numéricos (EAN / UPC, incluyendo ceros iniciales).";
+      return tr(
+        locale,
+        "Ingresa entre 8 y 14 dígitos numéricos (EAN / UPC, incluyendo ceros iniciales).",
+        "Enter 8 to 14 numeric digits (EAN / UPC, including leading zeros)."
+      );
     }
     return null;
   };
@@ -609,7 +743,13 @@ export function NutritionView() {
     e.preventDefault();
     const cleanName = manualName.trim();
     if (cleanName.length < 2) {
-      setManualError("Escribe el nombre del alimento (mínimo 2 caracteres).");
+      setManualError(
+        tr(
+          locale,
+          "Escribe el nombre del alimento (mínimo 2 caracteres).",
+          "Enter the food name (at least 2 characters)."
+        )
+      );
       manualNameInputRef.current?.focus();
       return;
     }
@@ -624,7 +764,11 @@ export function NutritionView() {
 
     if (grams <= 0 || (kcal <= 0 && proteinG <= 0)) {
       setManualError(
-        "Indica gramos mayores a 0 y al menos calorías o gramos de proteína."
+        tr(
+          locale,
+          "Indica gramos mayores a 0 y al menos calorías o gramos de proteína.",
+          "Enter grams greater than 0 and at least calories or protein grams."
+        )
       );
       manualKcalInputRef.current?.focus();
       return;
@@ -651,7 +795,7 @@ export function NutritionView() {
     setManualProteinStr("");
     setManualCarbsStr("0");
     setManualFatStr("0");
-    setManualPortionLabel("1 porción");
+    setManualPortionLabel(locale === "en" ? "1 serving" : "1 porción");
     setManualGramsStr("100");
   };
 
@@ -669,9 +813,15 @@ export function NutritionView() {
   }, [selectedFood, parsedPortionGrams]);
 
   const effectivePortions = useMemo(
-    () => (selectedFood ? getEffectivePortions(selectedFood) : []),
-    [selectedFood]
+    () => (selectedFood ? getEffectivePortions(selectedFood, locale) : []),
+    [selectedFood, locale]
   );
+
+  const selectedFoodDisplayName = useMemo(() => {
+    if (!selectedFood) return "";
+    const { displayFoodName } = resolveLocalizedFood(selectedFood, locale);
+    return displayFoodName;
+  }, [selectedFood, locale]);
 
   const handleSelectPortionPreset = (preset: NutritionPortionPreset) => {
     setPortionError(null);
@@ -691,18 +841,25 @@ export function NutritionView() {
     if (!selectedFood) return;
 
     if (parsedPortionGrams <= 0) {
-      setPortionError("Ingresa una cantidad mayor a 0 gramos.");
+      setPortionError(
+        tr(
+          locale,
+          "Ingresa una cantidad mayor a 0 gramos.",
+          "Enter an amount greater than 0 grams."
+        )
+      );
       portionGramsInputRef.current?.focus();
       return;
     }
 
     const cleanLabel =
       selectedPortionLabel.trim() || `${parsedPortionGrams} g`;
+    const { displayFoodName } = resolveLocalizedFood(selectedFood, locale);
 
     logNutritionEntry({
       date: todayKey,
       mealSlot: portionModalSlot,
-      foodName: selectedFood.name,
+      foodName: displayFoodName,
       brand: selectedFood.brand,
       source: selectedFood.source,
       grams: parsedPortionGrams,
@@ -720,7 +877,7 @@ export function NutritionView() {
   // Save current active meal slot items as a reusable 1-tap Combo
   const openSaveComboModal = () => {
     if (activeSlotLogs.length === 0) return;
-    const suggestedTitle = `${SLOT_SHORT_LABELS[activeMealSlot]}: ${activeSlotLogs
+    const suggestedTitle = `${slotShortLabels[activeMealSlot]}: ${activeSlotLogs
       .slice(0, 2)
       .map((i) => i.foodName.split(" ")[0])
       .join(" + ")}`;
@@ -733,7 +890,13 @@ export function NutritionView() {
     e.preventDefault();
     const trimmed = newComboTitle.trim();
     if (trimmed.length < 2) {
-      setNewComboError("Escribe un nombre corto para identificar tu combo.");
+      setNewComboError(
+        tr(
+          locale,
+          "Escribe un nombre corto para identificar tu combo.",
+          "Enter a short name to identify your combo."
+        )
+      );
       comboTitleInputRef.current?.focus();
       return;
     }
@@ -783,15 +946,15 @@ export function NutritionView() {
        * ===================================================================== */}
       <header className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)] capitalize">
-              {formatHumanDate(todayKey)}
+              {formatLocalizedDate(todayKey, locale)}
             </span>
             <h1
               className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] mt-0.5"
               style={{ fontFamily: "var(--font-display), sans-serif" }}
             >
-              Nutrición Consciente
+              {tr(locale, "Nutrición Consciente", "Mindful Nutrition")}
             </h1>
           </div>
 
@@ -800,7 +963,13 @@ export function NutritionView() {
               className="w-3.5 h-3.5 text-[var(--accent-sage)] shrink-0"
               aria-hidden="true"
             />
-            <span>100% privado · Calibrado con tu cuerpo</span>
+            <span>
+              {tr(
+                locale,
+                "100% privado · Calibrado con tu cuerpo",
+                "100% private · Calibrated to your body"
+              )}
+            </span>
           </div>
         </div>
 
@@ -810,40 +979,55 @@ export function NutritionView() {
             <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
               <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1 font-semibold text-[var(--text-primary)]">
                 {nutritionTargets.leanBodyMassKg !== undefined
-                  ? `Masa magra ref.: ${formatMacroValue(
-                      nutritionTargets.leanBodyMassKg
-                    )} kg`
-                  : `Peso ref.: ${formatMacroValue(
-                      nutritionTargets.referenceWeightKg
-                    )} kg`}
+                  ? tr(
+                      locale,
+                      `Masa magra ref.: ${formatMacroValue(
+                        nutritionTargets.leanBodyMassKg
+                      )} kg`,
+                      `Ref. lean mass: ${formatMacroValue(
+                        nutritionTargets.leanBodyMassKg
+                      )} kg`
+                    )
+                  : tr(
+                      locale,
+                      `Peso ref.: ${formatMacroValue(
+                        nutritionTargets.referenceWeightKg
+                      )} kg`,
+                      `Ref. weight: ${formatMacroValue(
+                        nutritionTargets.referenceWeightKg
+                      )} kg`
+                    )}
               </span>
 
               {nutritionTargets.trainedToday && (
                 <span className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-sage)]/35 bg-[var(--accent-sage-soft)] px-3 py-1 font-bold text-[var(--accent-sage)]">
                   <Dumbbell className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>
-                    +{nutritionTargets.trainingBonusKcal} kcal recuperación de
-                    entreno activa
+                    {tr(
+                      locale,
+                      `+${nutritionTargets.trainingBonusKcal} kcal recuperación de entreno activa`,
+                      `+${nutritionTargets.trainingBonusKcal} kcal workout recovery active`
+                    )}
                   </span>
                 </span>
               )}
             </div>
 
             <span className="text-xs text-[var(--text-secondary)]">
-              {NUTRITION_INTENT_META[state.nutritionIntent].summary}
+              {nutritionIntentMeta[state.nutritionIntent].summary}
             </span>
           </div>
 
           <fieldset className="space-y-2">
             <legend className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Enfoque nutricional actual
+              {tr(locale, "Enfoque nutricional actual", "Current nutrition goal")}
             </legend>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5">
               {GOAL_INTENT_ORDER.map((intent) => {
                 const radioId = `${baseId}-intent-${intent}`;
                 const isSelected = state.nutritionIntent === intent;
                 return (
-                  <div key={intent} className="relative">
+                  <div key={intent} className="relative min-w-0">
                     <input
                       type="radio"
                       id={radioId}
@@ -861,8 +1045,8 @@ export function NutritionView() {
                           : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                       }`}
                     >
-                      <span className="text-sm font-bold">
-                        {NUTRITION_INTENT_META[intent].label}
+                      <span className="min-w-0 truncate text-sm font-bold">
+                        {nutritionIntentMeta[intent].label}
                       </span>
                       <span
                         aria-hidden="true"
@@ -886,8 +1070,12 @@ export function NutritionView() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Dual Non-Punitive Progress Card */}
           <section
-            aria-label="Progreso nutricional del día"
-            className="lg:col-span-7 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4"
+            aria-label={tr(
+              locale,
+              "Progreso nutricional del día",
+              "Daily nutrition progress"
+            )}
+            className="min-w-0 lg:col-span-7 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -896,19 +1084,24 @@ export function NutritionView() {
                   aria-hidden="true"
                 />
                 <h2 className="text-base font-bold text-[var(--text-primary)]">
-                  Balance Nutricional de Hoy
+                  {tr(
+                    locale,
+                    "Balance Nutricional de Hoy",
+                    "Today's Nutrition Balance"
+                  )}
                 </h2>
               </div>
 
               {/* Earned Daily Nutrition Medal */}
               {todayMedal ? (
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold shadow-2xs ${MEDAL_BADGE_META[todayMedal].textClass}`}
-                  style={{ backgroundColor: MEDAL_BADGE_META[todayMedal].bgVar }}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold shadow-2xs ${MEDAL_BADGE_STYLES[todayMedal].textClass}`}
+                  style={{ backgroundColor: MEDAL_BADGE_STYLES[todayMedal].bgVar }}
                 >
                   <Award className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                   <span>
-                    Medalla Nutricional: {MEDAL_BADGE_META[todayMedal].label}
+                    {tr(locale, "Medalla Nutricional", "Nutrition Medal")}:{" "}
+                    {getMedalLabel(todayMedal, locale)}
                   </span>
                 </span>
               ) : (
@@ -917,7 +1110,9 @@ export function NutritionView() {
                     className="w-3.5 h-3.5 text-[var(--text-tertiary)] shrink-0"
                     aria-hidden="true"
                   />
-                  <span>Medalla: Por desbloquear</span>
+                  <span>
+                    {tr(locale, "Medalla: Por desbloquear", "Medal: Yet to unlock")}
+                  </span>
                 </span>
               )}
             </div>
@@ -926,7 +1121,7 @@ export function NutritionView() {
             <div className="space-y-1.5">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Proteína saciante
+                  {tr(locale, "Proteína saciante", "Satiating protein")}
                 </span>
                 <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
                   {formatMacroValue(todaySummary.proteinG)} /{" "}
@@ -935,7 +1130,11 @@ export function NutritionView() {
               </div>
               <div
                 role="progressbar"
-                aria-label="Progreso diario de proteína"
+                aria-label={tr(
+                  locale,
+                  "Progreso diario de proteína",
+                  "Daily protein progress"
+                )}
                 aria-valuenow={Math.round(todaySummary.proteinG)}
                 aria-valuemin={0}
                 aria-valuemax={nutritionTargets.proteinTargetG}
@@ -955,19 +1154,23 @@ export function NutritionView() {
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Zona Saludable de Energía
+                  {tr(locale, "Zona Saludable de Energía", "Healthy Energy Zone")}
                 </span>
                 <span className="text-sm font-bold tabular-nums text-[var(--text-primary)]">
                   {todaySummary.kcal} kcal{" "}
                   <span className="text-xs font-medium text-[var(--text-secondary)]">
-                    · Rango {nutritionTargets.kcalMin}–{nutritionTargets.kcalMax}{" "}
-                    kcal
+                    · {tr(locale, "Rango", "Range")} {nutritionTargets.kcalMin}–
+                    {nutritionTargets.kcalMax} kcal
                   </span>
                 </span>
               </div>
               <div
                 role="progressbar"
-                aria-label="Zona saludable de energía diaria"
+                aria-label={tr(
+                  locale,
+                  "Zona saludable de energía diaria",
+                  "Daily healthy energy zone"
+                )}
                 aria-valuenow={todaySummary.kcal}
                 aria-valuemin={0}
                 aria-valuemax={nutritionTargets.kcalMax}
@@ -987,17 +1190,27 @@ export function NutritionView() {
                   role="status"
                   className="text-xs font-semibold text-[var(--medal-gold)] pt-0.5"
                 >
-                  Energía alta hoy · Sin culpa, enfócate en hidratación y
-                  saciedad
+                  {tr(
+                    locale,
+                    "Energía alta hoy · Sin culpa, enfócate en hidratación y saciedad",
+                    "Higher energy today · Zero guilt—focus on hydration and satiety"
+                  )}
                 </p>
               ) : isWithinKcalZone ? (
                 <p className="text-xs font-medium text-[var(--accent-sage)] pt-0.5">
-                  En zona saludable y flexible (±10% de tu objetivo)
+                  {tr(
+                    locale,
+                    "En zona saludable y flexible (±10% de tu objetivo)",
+                    "Within flexible healthy zone (±10% of your target)"
+                  )}
                 </p>
               ) : (
                 <p className="text-xs text-[var(--text-secondary)] pt-0.5 tabular-nums">
-                  Referencia central: {nutritionTargets.kcalTarget} kcal · Suma
-                  energía a tu ritmo
+                  {tr(
+                    locale,
+                    `Referencia central: ${nutritionTargets.kcalTarget} kcal · Suma energía a tu ritmo`,
+                    `Center target: ${nutritionTargets.kcalTarget} kcal · Fuel up at your pace`
+                  )}
                 </p>
               )}
             </div>
@@ -1005,40 +1218,43 @@ export function NutritionView() {
             {/* Guide Macro Pills */}
             <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border-subtle)] tabular-nums">
               <span className="inline-flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)]">
-                Carbos ~{formatMacroValue(todaySummary.carbsG)}/
+                {tr(locale, "Carbos", "Carbs")} ~{formatMacroValue(todaySummary.carbsG)}/
                 {nutritionTargets.carbsGuideG}g
               </span>
               <span className="inline-flex items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)]">
-                Grasas ~{formatMacroValue(todaySummary.fatG)}/
+                {tr(locale, "Grasas", "Fats")} ~{formatMacroValue(todaySummary.fatG)}/
                 {nutritionTargets.fatGuideG}g
               </span>
               <span className="text-[11px] text-[var(--text-tertiary)] ml-auto">
                 {todaySummary.logsForDay.length}{" "}
                 {todaySummary.logsForDay.length === 1
-                  ? "registro hoy"
-                  : "registros hoy"}
+                  ? tr(locale, "registro hoy", "entry today")
+                  : tr(locale, "registros hoy", "entries today")}
               </span>
             </div>
           </section>
 
           {/* Hidratación en 1 Toque Card */}
           <section
-            aria-label="Hidratación en 1 toque"
-            className="lg:col-span-5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 flex flex-col justify-between gap-4"
+            aria-label={tr(locale, "Hidratación en 1 toque", "1-tap hydration")}
+            className="min-w-0 lg:col-span-5 rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 flex flex-col justify-between gap-4"
           >
             <div className="space-y-3">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 min-w-0">
                   <Droplets
                     className="w-4 h-4 text-[var(--accent-focus)] shrink-0"
                     aria-hidden="true"
                   />
-                  <h2 className="text-base font-bold text-[var(--text-primary)]">
-                    Hidratación en 1 Toque
+                  <h2 className="text-base font-bold text-[var(--text-primary)] truncate">
+                    {tr(locale, "Hidratación en 1 Toque", "1-Tap Hydration")}
                   </h2>
                 </div>
-                <span className="rounded-xl bg-[var(--accent-focus-soft)] px-2.5 py-1 text-xs font-bold tabular-nums text-[var(--accent-focus)]">
-                  {waterGlasses} {waterGlasses === 1 ? "vaso" : "vasos"}
+                <span className="shrink-0 rounded-xl bg-[var(--accent-focus-soft)] px-2.5 py-1 text-xs font-bold tabular-nums text-[var(--accent-focus)]">
+                  {waterGlasses}{" "}
+                  {waterGlasses === 1
+                    ? tr(locale, "vaso", "glass")
+                    : tr(locale, "vasos", "glasses")}
                 </span>
               </div>
 
@@ -1053,7 +1269,11 @@ export function NutritionView() {
                 </div>
                 <div
                   role="progressbar"
-                  aria-label="Progreso diario de hidratación"
+                  aria-label={tr(
+                    locale,
+                    "Progreso diario de hidratación",
+                    "Daily hydration progress"
+                  )}
                   aria-valuenow={todayWaterMl}
                   aria-valuemin={0}
                   aria-valuemax={nutritionTargets.waterTargetMl}
@@ -1082,7 +1302,7 @@ export function NutritionView() {
                 onClick={() => addWaterMl(250)}
                 className="min-w-0 min-h-12 rounded-2xl border border-[var(--accent-focus)]/40 bg-[var(--accent-focus-soft)] px-1.5 sm:px-2.5 py-2 text-[11px] sm:text-xs font-bold leading-tight text-center text-[var(--accent-focus)] hover:border-[var(--accent-focus)] transition-colors cursor-pointer tabular-nums"
               >
-                +250 ml (Vaso)
+                {tr(locale, "+250 ml (Vaso)", "+250 ml (Glass)")}
               </motion.button>
 
               <motion.button
@@ -1091,7 +1311,7 @@ export function NutritionView() {
                 onClick={() => addWaterMl(500)}
                 className="min-w-0 min-h-12 rounded-2xl border border-[var(--accent-sage)]/40 bg-[var(--accent-sage-soft)] px-1.5 sm:px-2.5 py-2 text-[11px] sm:text-xs font-bold leading-tight text-center text-[var(--accent-sage)] hover:border-[var(--accent-sage)] transition-colors cursor-pointer tabular-nums"
               >
-                +500 ml (Botella)
+                {tr(locale, "+500 ml (Botella)", "+500 ml (Bottle)")}
               </motion.button>
 
               <motion.button
@@ -1099,7 +1319,11 @@ export function NutritionView() {
                 whileTap={{ scale: 0.96 }}
                 onClick={() => addWaterMl(-250)}
                 disabled={todayWaterMl <= 0}
-                aria-label="Deshacer 250 ml de agua"
+                aria-label={tr(
+                  locale,
+                  "Deshacer 250 ml de agua",
+                  "Undo 250 ml of water"
+                )}
                 className="min-w-0 min-h-12 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 sm:px-2.5 py-2 text-[11px] sm:text-xs font-semibold leading-tight text-center text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer tabular-nums"
               >
                 -250 ml
@@ -1113,26 +1337,34 @@ export function NutritionView() {
        * 2. COMBOS FRECUENTES EN 1 TOQUE
        * ===================================================================== */}
       <section
-        aria-label="Combos frecuentes en 1 toque"
+        aria-label={tr(
+          locale,
+          "Combos frecuentes en 1 toque",
+          "1-tap frequent meal combos"
+        )}
         className="rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-3.5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <Sparkles
                 className="w-4 h-4 text-[var(--accent-action)] shrink-0"
                 aria-hidden="true"
               />
               <h2 className="text-base font-bold text-[var(--text-primary)]">
-                Combos Frecuentes en 1 Toque
+                {tr(
+                  locale,
+                  "Combos Frecuentes en 1 Toque",
+                  "1-Tap Meal Combos"
+                )}
               </h2>
             </div>
             <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-              Se suman directo a{" "}
+              {tr(locale, "Se suman directo a ", "Added directly to ")}
               <strong className="text-[var(--text-primary)]">
-                {SLOT_SHORT_LABELS[activeMealSlot]}
+                {slotShortLabels[activeMealSlot]}
               </strong>{" "}
-              (puedes cambiar el bloque abajo)
+              {tr(locale, "(puedes cambiar el bloque abajo)", "(switch meal slot below)")}
             </p>
           </div>
 
@@ -1143,7 +1375,13 @@ export function NutritionView() {
               className="min-h-11 inline-flex items-center gap-1.5 rounded-2xl border border-[var(--accent-action)]/45 bg-[var(--accent-action-soft)] px-3.5 py-2 text-xs font-bold text-[var(--accent-action)] hover:border-[var(--accent-action)] transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>+ Guardar comida actual como Combo</span>
+              <span>
+                {tr(
+                  locale,
+                  "+ Guardar comida actual como Combo",
+                  "+ Save current meal as Combo"
+                )}
+              </span>
             </button>
           )}
         </div>
@@ -1158,15 +1396,16 @@ export function NutritionView() {
               { kcal: 0, proteinG: 0 }
             );
             const isCustomCombo = !DEFAULT_COMBO_IDS.has(combo.id);
+            const comboDisplayTitle = getLocalizedComboTitle(combo, locale);
 
             return (
               <div
                 key={combo.id}
-                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex items-center justify-between gap-3"
+                className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="text-sm font-bold text-[var(--text-primary)] leading-snug line-clamp-2">
-                    {combo.title}
+                    {comboDisplayTitle}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums text-[var(--text-secondary)]">
                     <span className="font-bold text-[var(--accent-sage)]">
@@ -1178,7 +1417,7 @@ export function NutritionView() {
                       {Math.round(totals.kcal)} kcal
                     </span>
                     <span className="text-[11px] text-[var(--text-tertiary)]">
-                      ({combo.items.length} alim.)
+                      ({combo.items.length} {tr(locale, "alim.", "items")})
                     </span>
                   </div>
                 </div>
@@ -1188,7 +1427,11 @@ export function NutritionView() {
                     <button
                       type="button"
                       onClick={() => deleteNutritionCombo(combo.id)}
-                      aria-label={`Eliminar combo personalizado ${combo.title}`}
+                      aria-label={tr(
+                        locale,
+                        `Eliminar combo personalizado ${comboDisplayTitle}`,
+                        `Delete custom combo ${comboDisplayTitle}`
+                      )}
                       className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl text-[var(--text-tertiary)] hover:text-[var(--accent-action)] hover:bg-[var(--bg-muted)] transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" aria-hidden="true" />
@@ -1199,11 +1442,15 @@ export function NutritionView() {
                     type="button"
                     whileTap={{ scale: 0.96 }}
                     onClick={() => logNutritionCombo(combo.id, activeMealSlot)}
-                    aria-label={`Sumar combo ${combo.title} en ${SLOT_SHORT_LABELS[activeMealSlot]}`}
+                    aria-label={tr(
+                      locale,
+                      `Sumar combo ${comboDisplayTitle} en ${slotShortLabels[activeMealSlot]}`,
+                      `Add combo ${comboDisplayTitle} to ${slotShortLabels[activeMealSlot]}`
+                    )}
                     className="min-h-11 inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-action)] px-3.5 py-2 text-xs font-bold text-white hover:opacity-95 transition-opacity cursor-pointer shadow-2xs"
                   >
                     <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>Sumar</span>
+                    <span>{tr(locale, "Sumar", "Add")}</span>
                   </motion.button>
                 </div>
               </div>
@@ -1221,23 +1468,27 @@ export function NutritionView() {
         className="rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-4 sm:p-5 shadow-2xs space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--border-subtle)]">
-          <div>
+          <div className="min-w-0">
             <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-sage)]">
-              Buscador Triple · Porciones Caseras y Gramos
+              {tr(
+                locale,
+                "Buscador Triple · ARGENFOODS + OFF AR + USDA",
+                "Triple Search · ARGENFOODS + OFF AR + USDA"
+              )}
             </span>
             <h2
               id={searchHeadingId}
               className="text-lg sm:text-xl font-bold text-[var(--text-primary)] mt-0.5"
               style={{ fontFamily: "var(--font-display), sans-serif" }}
             >
-              Sumar alimento a tu día
+              {tr(locale, "Sumar alimento a tu día", "Add food to your day")}
             </h2>
           </div>
 
           <span className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-semibold text-[var(--text-secondary)]">
-            Destino activo:{" "}
+            {tr(locale, "Destino activo:", "Active slot:")}{" "}
             <strong className="text-[var(--text-primary)]">
-              {SLOT_SHORT_LABELS[activeMealSlot]}
+              {slotShortLabels[activeMealSlot]}
             </strong>
           </span>
         </div>
@@ -1245,7 +1496,11 @@ export function NutritionView() {
         {/* Accessible Meal Slot Radio Group (4 mutually exclusive options) */}
         <fieldset className="space-y-2">
           <legend className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-            Bloque de comida donde se registrará
+            {tr(
+              locale,
+              "Bloque de comida donde se registrará",
+              "Meal slot to log into"
+            )}
           </legend>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-0.5">
             {MEAL_SLOT_ORDER.map((slot) => {
@@ -1253,7 +1508,7 @@ export function NutritionView() {
               const isSelected = activeMealSlot === slot;
               const count = logsByMealSlot[slot].length;
               return (
-                <div key={slot} className="relative">
+                <div key={slot} className="relative min-w-0">
                   <input
                     type="radio"
                     id={slotRadioId}
@@ -1271,11 +1526,11 @@ export function NutritionView() {
                         : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    <span className="text-sm font-bold">
-                      {SLOT_SHORT_LABELS[slot]}
+                    <span className="min-w-0 truncate text-sm font-bold">
+                      {slotShortLabels[slot]}
                     </span>
                     <span
-                      className={`text-[11px] font-bold tabular-nums px-1.5 py-0.5 rounded-md ${
+                      className={`shrink-0 text-[11px] font-bold tabular-nums px-1.5 py-0.5 rounded-md ${
                         isSelected
                           ? "bg-[var(--accent-action)] text-white"
                           : "bg-[var(--bg-muted)] text-[var(--text-secondary)]"
@@ -1293,14 +1548,14 @@ export function NutritionView() {
         {/* Entry Mode Switcher (3 mutually exclusive options) */}
         <fieldset className="space-y-2">
           <legend className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-            Modo de búsqueda o carga
+            {tr(locale, "Modo de búsqueda o carga", "Search or entry mode")}
           </legend>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-0.5">
-            {ENTRY_MODE_OPTIONS.map((mode) => {
+            {entryModeOptions.map((mode) => {
               const modeRadioId = `${baseId}-mode-${mode.id}`;
               const isSelected = entryMode === mode.id;
               return (
-                <div key={mode.id} className="relative">
+                <div key={mode.id} className="relative min-w-0">
                   <input
                     type="radio"
                     id={modeRadioId}
@@ -1318,11 +1573,11 @@ export function NutritionView() {
                         : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    <span className="text-sm font-bold leading-tight">
+                    <span className="min-w-0 truncate text-sm font-bold leading-tight">
                       {mode.label}
                     </span>
                     <span
-                      className={`text-[11px] leading-tight mt-0.5 ${
+                      className={`min-w-0 truncate text-[11px] leading-tight mt-0.5 ${
                         isSelected
                           ? "text-[var(--bg-canvas)]/80"
                           : "text-[var(--text-tertiary)]"
@@ -1339,7 +1594,13 @@ export function NutritionView() {
 
         {/* Semantic <search> Landmark for Food & Barcode Search */}
         {entryMode !== "manual" && (
-          <search aria-label="Buscar alimentos por nombre o código de barras">
+          <search
+            aria-label={tr(
+              locale,
+              "Buscar alimentos por nombre o código de barras",
+              "Search foods by name or barcode"
+            )}
+          >
             {entryMode === "search" ? (
               <div className="space-y-4">
                 <form
@@ -1355,9 +1616,13 @@ export function NutritionView() {
                       htmlFor={foodQueryInputId}
                       className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
                     >
-                      Alimento, corte o marca
+                      {tr(
+                        locale,
+                        "Alimento, plato casero, corte o marca",
+                        "Food, dish, cut, or brand"
+                      )}
                     </label>
-                    <div className="relative flex items-center">
+                    <div className="relative flex items-center min-w-0">
                       <Search
                         className="w-4 h-4 text-[var(--text-tertiary)] absolute left-3.5 pointer-events-none"
                         aria-hidden="true"
@@ -1380,8 +1645,12 @@ export function NutritionView() {
                           setFoodQueryError(null);
                           setFoodQuery(e.target.value);
                         }}
-                        placeholder="Ej. pollo, huevo, avena, yogur, arroz, atún..."
-                        className="min-h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-10 pr-4 text-base text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
+                        placeholder={tr(
+                          locale,
+                          "Ej. milanesa, vacío, mate, yogur, palta...",
+                          "E.g. milanesa, steak, yogurt, avocado, oatmeal..."
+                        )}
+                        className="min-h-12 min-w-0 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] pl-10 pr-4 text-base text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
                         style={{ fontSize: "max(1rem, 1em)" }}
                       />
                     </div>
@@ -1410,60 +1679,95 @@ export function NutritionView() {
                       <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
                     )}
                     <span>
-                      Buscar marcas / supermercado (Open Food Facts)
+                      {tr(
+                        locale,
+                        "Buscar marcas / supermercado (OFF Argentina)",
+                        "Search brands / supermarket (OFF Argentina)"
+                      )}
                     </span>
                   </button>
                 </form>
 
-                {/* Instant 0ms USDA Base Español Results */}
+                {/* Instant 0ms Local Catalog Results */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold uppercase tracking-wider text-[var(--accent-sage)]">
-                      USDA Base Español · Respuesta instantánea (0ms)
+                      {tr(
+                        locale,
+                        "ARGENFOODS / USDA · Respuesta instantánea (0ms)",
+                        "ARGENFOODS / USDA · Instant catalog (0ms)"
+                      )}
                     </span>
                     <span className="text-[11px] text-[var(--text-tertiary)] tabular-nums">
-                      {localUsdaMatches.length} sugerencias
+                      {localUsdaMatches.length}{" "}
+                      {tr(locale, "sugerencias", "matches")}
                     </span>
                   </div>
 
                   {localUsdaMatches.length === 0 ? (
                     <div className="rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4 text-xs text-[var(--text-secondary)]">
-                      No hay alimentos base con &ldquo;{foodQuery}&rdquo;. Pulsa{" "}
+                      {tr(
+                        locale,
+                        `No hay alimentos base con "${foodQuery}". Pulsa `,
+                        `No base foods matching "${foodQuery}". Tap `
+                      )}
                       <strong className="text-[var(--text-primary)]">
-                        Buscar marcas / supermercado (Open Food Facts)
+                        {tr(
+                          locale,
+                          "Buscar marcas / supermercado (OFF Argentina)",
+                          "Search brands / supermarket (OFF Argentina)"
+                        )}
                       </strong>{" "}
-                      para buscar en el catálogo ampliado.
+                      {tr(
+                        locale,
+                        "para buscar en el catálogo ampliado.",
+                        "to search the extended catalog."
+                      )}
                     </div>
                   ) : (
                     <ul
                       role="list"
                       className="grid grid-cols-1 sm:grid-cols-2 gap-2"
                     >
-                      {localUsdaMatches.map((food) => {
-                        const defaultPreset = food.portions[0];
+                      {localUsdaMatches.map((item) => {
+                        const displayFoodName =
+                          locale === "en" && item.nameEn
+                            ? item.nameEn
+                            : item.name;
+                        const displayPortions =
+                          locale === "en" && item.portionsEn
+                            ? item.portionsEn
+                            : item.portions;
+                        const defaultPreset = displayPortions[0];
+
                         return (
-                          <li key={food.id}>
+                          <li key={item.id} className="min-w-0">
                             <button
                               type="button"
-                              onClick={() => openPortionDrawer(food)}
+                              onClick={() => openPortionDrawer(item)}
                               className="min-h-14 w-full text-left rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-sage)] px-3.5 py-2.5 transition-colors cursor-pointer flex items-center justify-between gap-3"
                             >
                               <div className="min-w-0 space-y-1">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-sm font-bold text-[var(--text-primary)] truncate">
-                                    {food.name}
+                                    {displayFoodName}
                                   </span>
-                                  <NutriScoreBadge score={food.nutriScore} />
+                                  <NutriScoreBadge score={item.nutriScore} />
+                                  <span className="rounded-md bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                                    {getFoodSourceBadge(item.source, locale)}
+                                  </span>
                                 </div>
                                 <div className="text-xs tabular-nums text-[var(--text-secondary)]">
                                   100 g:{" "}
                                   <strong className="text-[var(--accent-sage)]">
-                                    {formatMacroValue(food.proteinPer100g)}g
+                                    {formatMacroValue(item.proteinPer100g)}g
                                     prot
                                   </strong>{" "}
-                                  · {Math.round(food.kcalPer100g)} kcal
+                                  · {Math.round(item.kcalPer100g)} kcal
                                   {defaultPreset
-                                    ? ` · Ej: ${defaultPreset.label}`
+                                    ? ` · ${tr(locale, "Ej", "E.g.")}: ${
+                                        defaultPreset.label
+                                      }`
                                     : ""}
                                 </div>
                               </div>
@@ -1485,13 +1789,18 @@ export function NutritionView() {
                     aria-live="polite"
                     className="space-y-2 pt-2 border-t border-[var(--border-subtle)]"
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold uppercase tracking-wider text-[var(--accent-focus)]">
-                        Marcas y Supermercado (Open Food Facts)
+                        {tr(
+                          locale,
+                          "Marcas y Supermercado (OFF Argentina + Global)",
+                          "Brands & Supermarket (OFF Argentina + Global)"
+                        )}
                       </span>
                       {!isSearchingRemote && (
                         <span className="text-[11px] text-[var(--text-tertiary)] tabular-nums">
-                          {remoteResults.length} resultados
+                          {remoteResults.length}{" "}
+                          {tr(locale, "resultados", "results")}
                         </span>
                       )}
                     </div>
@@ -1507,45 +1816,51 @@ export function NutritionView() {
                         role="list"
                         className="grid grid-cols-1 sm:grid-cols-2 gap-2"
                       >
-                        {remoteResults.map((food) => (
-                          <li key={food.id}>
-                            <button
-                              type="button"
-                              onClick={() => openPortionDrawer(food)}
-                              className="min-h-14 w-full text-left rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-focus)] px-3.5 py-2.5 transition-colors cursor-pointer flex items-center justify-between gap-3"
-                            >
-                              <div className="min-w-0 space-y-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="text-sm font-bold text-[var(--text-primary)] line-clamp-1">
-                                    {food.name}
-                                  </span>
-                                  {food.brand && (
-                                    <span className="text-xs font-medium text-[var(--text-secondary)]">
-                                      · {food.brand}
+                        {remoteResults.map((item) => {
+                          const displayFoodName =
+                            locale === "en" && item.nameEn
+                              ? item.nameEn
+                              : item.name;
+                          return (
+                            <li key={item.id} className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => openPortionDrawer(item)}
+                                className="min-h-14 w-full text-left rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] hover:border-[var(--accent-focus)] px-3.5 py-2.5 transition-colors cursor-pointer flex items-center justify-between gap-3"
+                              >
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-sm font-bold text-[var(--text-primary)] line-clamp-1">
+                                      {displayFoodName}
                                     </span>
-                                  )}
+                                    {item.brand && (
+                                      <span className="text-xs font-medium text-[var(--text-secondary)]">
+                                        · {item.brand}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums text-[var(--text-secondary)]">
+                                    <span className="font-bold text-[var(--accent-sage)]">
+                                      {formatMacroValue(item.proteinPer100g)}g
+                                      prot
+                                    </span>
+                                    <span>·</span>
+                                    <span>
+                                      {Math.round(item.kcalPer100g)} kcal / 100g
+                                    </span>
+                                    <NutriScoreBadge score={item.nutriScore} />
+                                    <span className="rounded-md bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                                      {getFoodSourceBadge(item.source, locale)}
+                                    </span>
+                                  </div>
                                 </div>
-                                <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums text-[var(--text-secondary)]">
-                                  <span className="font-bold text-[var(--accent-sage)]">
-                                    {formatMacroValue(food.proteinPer100g)}g
-                                    prot
-                                  </span>
-                                  <span>·</span>
-                                  <span>
-                                    {Math.round(food.kcalPer100g)} kcal / 100g
-                                  </span>
-                                  <NutriScoreBadge score={food.nutriScore} />
-                                  <span className="rounded-md bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
-                                    {SOURCE_LABELS[food.source]}
-                                  </span>
-                                </div>
-                              </div>
-                              <span className="min-h-9 min-w-9 rounded-xl bg-[var(--accent-focus-soft)] text-[var(--accent-focus)] inline-flex items-center justify-center shrink-0">
-                                <Plus className="w-4 h-4" aria-hidden="true" />
-                              </span>
-                            </button>
-                          </li>
-                        ))}
+                                <span className="min-h-9 min-w-9 rounded-xl bg-[var(--accent-focus-soft)] text-[var(--accent-focus)] inline-flex items-center justify-center shrink-0">
+                                  <Plus className="w-4 h-4" aria-hidden="true" />
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
                       </ul>
                     )}
                   </div>
@@ -1567,7 +1882,11 @@ export function NutritionView() {
                       htmlFor={barcodeInputId}
                       className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
                     >
-                      Código de barras EAN / UPC (8 a 14 dígitos)
+                      {tr(
+                        locale,
+                        "Código de barras EAN / UPC (8 a 14 dígitos)",
+                        "EAN / UPC barcode (8 to 14 digits)"
+                      )}
                     </label>
                     <input
                       ref={barcodeInputRef}
@@ -1597,16 +1916,23 @@ export function NutritionView() {
                           setBarcodeError(validateBarcode(barcodeStr));
                         }
                       }}
-                      placeholder="Ej. 7790895000997 o 012345678905"
-                      className="min-h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 text-base font-semibold tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
+                      placeholder={tr(
+                        locale,
+                        "Ej. 7790895000997",
+                        "E.g. 7790895000997"
+                      )}
+                      className="min-h-12 min-w-0 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 text-base font-semibold tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
                       style={{ fontSize: "max(1rem, 1em)" }}
                     />
                     <p
                       id={barcodeHelpId}
                       className="text-xs text-[var(--text-secondary)]"
                     >
-                      Escribe los números debajo de las barras (se conservan los
-                      ceros iniciales).
+                      {tr(
+                        locale,
+                        "Escribe los números debajo de las barras (prioriza EAN 779 de Argentina y conserva ceros iniciales).",
+                        "Type the numbers printed below the barcode (prioritizes Argentine EAN 779 and preserves leading zeros)."
+                      )}
                     </p>
                     {barcodeError && (
                       <p
@@ -1636,7 +1962,7 @@ export function NutritionView() {
                           aria-hidden="true"
                         />
                       )}
-                      <span>Consultar EAN</span>
+                      <span>{tr(locale, "Consultar EAN", "Look up EAN")}</span>
                     </button>
 
                     {supportsBarcodeCamera && (
@@ -1649,7 +1975,13 @@ export function NutritionView() {
                           className="w-4 h-4 shrink-0"
                           aria-hidden="true"
                         />
-                        <span>Escanear con cámara</span>
+                        <span>
+                          {tr(
+                            locale,
+                            "Escanear con cámara",
+                            "Scan with camera"
+                          )}
+                        </span>
                       </button>
                     )}
                   </div>
@@ -1670,41 +2002,50 @@ export function NutritionView() {
 
                     {barcodeResults.length > 0 && (
                       <ul role="list" className="space-y-2">
-                        {barcodeResults.map((food) => (
-                          <li key={food.id}>
-                            <button
-                              type="button"
-                              onClick={() => openPortionDrawer(food)}
-                              className="min-h-14 w-full text-left rounded-2xl border border-[var(--accent-sage)]/50 bg-[var(--accent-sage-soft)]/40 hover:border-[var(--accent-sage)] px-4 py-3 transition-colors cursor-pointer flex items-center justify-between gap-3"
-                            >
-                              <div className="min-w-0 space-y-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-sm font-bold text-[var(--text-primary)]">
-                                    {food.name}
-                                  </span>
-                                  {food.brand && (
-                                    <span className="text-xs font-medium text-[var(--text-secondary)]">
-                                      · {food.brand}
+                        {barcodeResults.map((item) => {
+                          const displayFoodName =
+                            locale === "en" && item.nameEn
+                              ? item.nameEn
+                              : item.name;
+                          return (
+                            <li key={item.id} className="min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => openPortionDrawer(item)}
+                                className="min-h-14 w-full text-left rounded-2xl border border-[var(--accent-sage)]/50 bg-[var(--accent-sage-soft)]/40 hover:border-[var(--accent-sage)] px-4 py-3 transition-colors cursor-pointer flex items-center justify-between gap-3"
+                              >
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-sm font-bold text-[var(--text-primary)]">
+                                      {displayFoodName}
                                     </span>
-                                  )}
-                                  <NutriScoreBadge score={food.nutriScore} />
+                                    {item.brand && (
+                                      <span className="text-xs font-medium text-[var(--text-secondary)]">
+                                        · {item.brand}
+                                      </span>
+                                    )}
+                                    <NutriScoreBadge score={item.nutriScore} />
+                                    <span className="rounded-md bg-[var(--bg-muted)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                                      {getFoodSourceBadge(item.source, locale)}
+                                    </span>
+                                  </div>
+                                  <div className="text-xs tabular-nums text-[var(--text-secondary)]">
+                                    100 g:{" "}
+                                    <strong className="text-[var(--accent-sage)]">
+                                      {formatMacroValue(item.proteinPer100g)}g
+                                      prot
+                                    </strong>{" "}
+                                    · {Math.round(item.kcalPer100g)} kcal
+                                    {item.barcode ? ` · EAN ${item.barcode}` : ""}
+                                  </div>
                                 </div>
-                                <div className="text-xs tabular-nums text-[var(--text-secondary)]">
-                                  100 g:{" "}
-                                  <strong className="text-[var(--accent-sage)]">
-                                    {formatMacroValue(food.proteinPer100g)}g
-                                    prot
-                                  </strong>{" "}
-                                  · {Math.round(food.kcalPer100g)} kcal
-                                  {food.barcode ? ` · EAN ${food.barcode}` : ""}
-                                </div>
-                              </div>
-                              <span className="rounded-xl bg-[var(--accent-sage)] px-3 py-1.5 text-xs font-bold text-white shrink-0">
-                                Elegir porción
-                              </span>
-                            </button>
-                          </li>
-                        ))}
+                                <span className="rounded-xl bg-[var(--accent-sage)] px-3 py-1.5 text-xs font-bold text-white shrink-0">
+                                  {tr(locale, "Elegir porción", "Pick portion")}
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
                       </ul>
                     )}
                   </div>
@@ -1728,16 +2069,21 @@ export function NutritionView() {
               id={manualFormHeadingId}
               className="text-sm font-bold text-[var(--text-primary)]"
             >
-              Registro rápido de plato o receta casera
+              {tr(
+                locale,
+                "Registro rápido de plato o receta casera",
+                "Quick log for homemade dish or custom food"
+              )}
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2 space-y-1">
+              <div className="min-w-0 sm:col-span-2 space-y-1">
                 <label
                   htmlFor={manualNameId}
                   className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
                 >
-                  Nombre del alimento <span aria-hidden="true">*</span>
+                  {tr(locale, "Nombre del alimento", "Food name")}{" "}
+                  <span aria-hidden="true">*</span>
                 </label>
                 <input
                   ref={manualNameInputRef}
@@ -1759,22 +2105,30 @@ export function NutritionView() {
                       manualName.trim().length < 2
                     ) {
                       setManualError(
-                        "Escribe el nombre del alimento (mínimo 2 caracteres)."
+                        tr(
+                          locale,
+                          "Escribe el nombre del alimento (mínimo 2 caracteres).",
+                          "Enter the food name (at least 2 characters)."
+                        )
                       );
                     }
                   }}
-                  placeholder="Ej. Omelette casero de queso y espinaca"
-                  className="min-h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 text-base text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
+                  placeholder={tr(
+                    locale,
+                    "Ej. Omelette casero de queso y espinaca",
+                    "E.g. Homemade spinach & cheese omelette"
+                  )}
+                  className="min-h-12 min-w-0 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 text-base text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
                   style={{ fontSize: "max(1rem, 1em)" }}
                 />
               </div>
 
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1">
                 <label
                   htmlFor={manualPortionId}
                   className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
                 >
-                  Etiqueta de porción
+                  {tr(locale, "Etiqueta de porción", "Portion label")}
                 </label>
                 <input
                   id={manualPortionId}
@@ -1783,20 +2137,20 @@ export function NutritionView() {
                   enterKeyHint="next"
                   value={manualPortionLabel}
                   onChange={(e) => setManualPortionLabel(e.target.value)}
-                  placeholder="Ej. 1 plato"
-                  className="min-h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 text-base text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
+                  placeholder={tr(locale, "Ej. 1 plato", "E.g. 1 plate")}
+                  className="min-h-12 min-w-0 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 text-base text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
                   style={{ fontSize: "max(1rem, 1em)" }}
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1">
                 <label
                   htmlFor={manualGramsId}
                   className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
                 >
-                  Gramos (g)
+                  {tr(locale, "Gramos (g)", "Grams (g)")}
                 </label>
                 <input
                   id={manualGramsId}
@@ -1809,17 +2163,18 @@ export function NutritionView() {
                     setManualError(null);
                     setManualGramsStr(e.target.value);
                   }}
-                  className="min-h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base font-bold tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-action)] focus:outline-none"
+                  className="min-h-12 min-w-0 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base font-bold tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-action)] focus:outline-none"
                   style={{ fontSize: "max(1rem, 1em)" }}
                 />
               </div>
 
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1">
                 <label
                   htmlFor={manualKcalId}
                   className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
                 >
-                  Energía (kcal) <span aria-hidden="true">*</span>
+                  {tr(locale, "Energía (kcal)", "Energy (kcal)")}{" "}
+                  <span aria-hidden="true">*</span>
                 </label>
                 <input
                   ref={manualKcalInputRef}
@@ -1835,17 +2190,18 @@ export function NutritionView() {
                     setManualKcalStr(e.target.value);
                   }}
                   placeholder="320"
-                  className="min-h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base font-bold tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
+                  className="min-h-12 min-w-0 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base font-bold tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
                   style={{ fontSize: "max(1rem, 1em)" }}
                 />
               </div>
 
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1">
                 <label
                   htmlFor={manualProteinId}
                   className="block text-xs font-bold uppercase tracking-wider text-[var(--accent-sage)]"
                 >
-                  Proteína (g) <span aria-hidden="true">*</span>
+                  {tr(locale, "Proteína (g)", "Protein (g)")}{" "}
+                  <span aria-hidden="true">*</span>
                 </label>
                 <input
                   id={manualProteinId}
@@ -1860,17 +2216,17 @@ export function NutritionView() {
                     setManualProteinStr(e.target.value);
                   }}
                   placeholder="28"
-                  className="min-h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base font-bold tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
+                  className="min-h-12 min-w-0 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base font-bold tabular-nums text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
                   style={{ fontSize: "max(1rem, 1em)" }}
                 />
               </div>
 
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1">
                 <label
                   htmlFor={manualCarbsId}
                   className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
                 >
-                  Carbos (g)
+                  {tr(locale, "Carbos (g)", "Carbs (g)")}
                 </label>
                 <input
                   id={manualCarbsId}
@@ -1880,17 +2236,17 @@ export function NutritionView() {
                   enterKeyHint="next"
                   value={manualCarbsStr}
                   onChange={(e) => setManualCarbsStr(e.target.value)}
-                  className="min-h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base font-semibold tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-action)] focus:outline-none"
+                  className="min-h-12 min-w-0 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base font-semibold tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-action)] focus:outline-none"
                   style={{ fontSize: "max(1rem, 1em)" }}
                 />
               </div>
 
-              <div className="space-y-1">
+              <div className="min-w-0 space-y-1">
                 <label
                   htmlFor={manualFatId}
                   className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
                 >
-                  Grasas (g)
+                  {tr(locale, "Grasas (g)", "Fats (g)")}
                 </label>
                 <input
                   id={manualFatId}
@@ -1900,7 +2256,7 @@ export function NutritionView() {
                   enterKeyHint="done"
                   value={manualFatStr}
                   onChange={(e) => setManualFatStr(e.target.value)}
-                  className="min-h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base font-semibold tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-action)] focus:outline-none"
+                  className="min-h-12 min-w-0 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 text-base font-semibold tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-action)] focus:outline-none"
                   style={{ fontSize: "max(1rem, 1em)" }}
                 />
               </div>
@@ -1921,7 +2277,13 @@ export function NutritionView() {
               className="min-h-12 inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--accent-action)] px-5 py-3 text-sm font-bold text-white hover:opacity-95 transition-opacity cursor-pointer shadow-2xs"
             >
               <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>Registrar en {SLOT_SHORT_LABELS[activeMealSlot]}</span>
+              <span>
+                {tr(
+                  locale,
+                  `Registrar en ${slotShortLabels[activeMealSlot]}`,
+                  `Log in ${slotShortLabels[activeMealSlot]}`
+                )}
+              </span>
             </button>
           </form>
         )}
@@ -1930,19 +2292,27 @@ export function NutritionView() {
       {/* =====================================================================
        * 4. 4 BLOQUES DE COMIDA DE HOY (Desayuno, Almuerzo, Merienda, Cena)
        * ===================================================================== */}
-      <section aria-label="Comidas registradas hoy" className="space-y-3.5">
-        <div className="flex items-center justify-between gap-2">
+      <section
+        aria-label={tr(
+          locale,
+          "Comidas registradas hoy",
+          "Meals logged today"
+        )}
+        className="space-y-3.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Utensils
               className="w-4 h-4 text-[var(--accent-sage)] shrink-0"
               aria-hidden="true"
             />
             <h2 className="text-lg font-bold text-[var(--text-primary)]">
-              Tus 4 Bloques de Hoy
+              {tr(locale, "Tus 4 Bloques de Hoy", "Your 4 Meal Slots Today")}
             </h2>
           </div>
           <span className="text-xs text-[var(--text-secondary)] tabular-nums">
-            Total hoy: {formatMacroValue(todaySummary.proteinG)} g prot ·{" "}
+            {tr(locale, "Total hoy", "Today's total")}:{" "}
+            {formatMacroValue(todaySummary.proteinG)} g prot ·{" "}
             {todaySummary.kcal} kcal
           </span>
         </div>
@@ -1962,26 +2332,26 @@ export function NutritionView() {
             return (
               <article
                 key={slot}
-                className={`rounded-3xl border bg-[var(--bg-card)] p-4 sm:p-5 space-y-3 transition-colors ${
+                className={`min-w-0 rounded-3xl border bg-[var(--bg-card)] p-4 sm:p-5 space-y-3 transition-colors ${
                   isActiveTarget
                     ? "border-[var(--accent-action)]/60"
                     : "border-[var(--border-subtle)]"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
-                  <div>
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       <h3 className="text-base font-bold text-[var(--text-primary)]">
-                        {SLOT_SHORT_LABELS[slot]}
+                        {slotShortLabels[slot]}
                       </h3>
                       {isActiveTarget && (
                         <span className="rounded-md bg-[var(--accent-action-soft)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-action)]">
-                          Activo
+                          {tr(locale, "Activo", "Active")}
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-[var(--text-secondary)]">
-                      {MEAL_SLOT_META[slot].hint}
+                      {mealSlotMeta[slot].hint}
                     </p>
                   </div>
 
@@ -1998,17 +2368,20 @@ export function NutritionView() {
 
                 {items.length === 0 ? (
                   <div className="flex items-center justify-between gap-2 rounded-2xl bg-[var(--bg-canvas)] px-3.5 py-3">
-                    <span className="text-xs text-[var(--text-tertiary)]">
-                      Sin registros en {SLOT_SHORT_LABELS[slot].toLowerCase()}{" "}
-                      aún
+                    <span className="min-w-0 text-xs text-[var(--text-tertiary)]">
+                      {tr(
+                        locale,
+                        `Sin registros en ${slotShortLabels[slot].toLowerCase()} aún`,
+                        `No entries in ${slotShortLabels[slot].toLowerCase()} yet`
+                      )}
                     </span>
                     <button
                       type="button"
                       onClick={() => jumpToSlotSearch(slot)}
-                      className="min-h-9 inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-action)] hover:text-[var(--accent-action)] transition-colors cursor-pointer"
+                      className="shrink-0 min-h-9 inline-flex items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-action)] hover:text-[var(--accent-action)] transition-colors cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Elegir bloque</span>
+                      <span>{tr(locale, "Elegir bloque", "Select slot")}</span>
                     </button>
                   </div>
                 ) : (
@@ -2016,7 +2389,7 @@ export function NutritionView() {
                     {items.map((item) => (
                       <li
                         key={item.id}
-                        className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 flex items-center justify-between gap-3"
+                        className="min-w-0 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0 space-y-0.5">
                           <div className="text-sm font-bold text-[var(--text-primary)] truncate">
@@ -2044,7 +2417,11 @@ export function NutritionView() {
                         <button
                           type="button"
                           onClick={() => deleteNutritionEntry(item.id)}
-                          aria-label={`Eliminar ${item.foodName} (${item.portionLabel}) de ${SLOT_SHORT_LABELS[slot]}`}
+                          aria-label={tr(
+                            locale,
+                            `Eliminar ${item.foodName} (${item.portionLabel}) de ${slotShortLabels[slot]}`,
+                            `Delete ${item.foodName} (${item.portionLabel}) from ${slotShortLabels[slot]}`
+                          )}
                           className="min-h-11 min-w-11 inline-flex items-center justify-center rounded-xl text-[var(--text-tertiary)] hover:text-[var(--accent-action)] hover:bg-[var(--bg-muted)] transition-colors cursor-pointer shrink-0"
                         >
                           <Trash2 className="w-4 h-4" aria-hidden="true" />
@@ -2065,12 +2442,16 @@ export function NutritionView() {
       <ModalDialog
         open={Boolean(selectedFood)}
         onClose={() => setSelectedFood(null)}
-        title={selectedFood?.name ?? "Seleccionar porción"}
+        title={
+          selectedFood
+            ? selectedFoodDisplayName
+            : tr(locale, "Seleccionar porción", "Select portion")
+        }
         subtitle={
           selectedFood
             ? `${
                 selectedFood.brand ? `${selectedFood.brand} · ` : ""
-              }${SOURCE_LABELS[selectedFood.source]}`
+              }${getFoodSourceBadge(selectedFood.source, locale)}`
             : undefined
         }
       >
@@ -2086,7 +2467,11 @@ export function NutritionView() {
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Porciones caseras rápidas
+                  {tr(
+                    locale,
+                    "Porciones caseras rápidas",
+                    "Quick household portions"
+                  )}
                 </span>
                 <NutriScoreBadge score={selectedFood.nutriScore} />
               </div>
@@ -2102,13 +2487,13 @@ export function NutritionView() {
                       type="button"
                       aria-pressed={isActivePreset}
                       onClick={() => handleSelectPortionPreset(preset)}
-                      className={`min-h-12 rounded-2xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+                      className={`min-w-0 min-h-12 rounded-2xl border px-3 py-2 text-left transition-colors cursor-pointer ${
                         isActivePreset
                           ? "border-[var(--accent-sage)] bg-[var(--accent-sage-soft)] text-[var(--text-primary)]"
                           : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
                       }`}
                     >
-                      <div className="text-xs font-bold text-[var(--text-primary)]">
+                      <div className="text-xs font-bold text-[var(--text-primary)] truncate">
                         {preset.label}
                       </div>
                       <div className="text-[11px] tabular-nums text-[var(--text-secondary)]">
@@ -2126,13 +2511,17 @@ export function NutritionView() {
                 htmlFor={portionGramsInputId}
                 className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
               >
-                Cantidad exacta en gramos
+                {tr(
+                  locale,
+                  "Cantidad exacta en gramos",
+                  "Exact amount in grams"
+                )}
               </label>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => adjustPortionGrams(-15)}
-                  aria-label="Restar 15 gramos"
+                  aria-label={tr(locale, "Restar 15 gramos", "Subtract 15 grams")}
                   className="min-h-12 min-w-14 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-bold tabular-nums text-[var(--text-primary)] hover:bg-[var(--bg-muted)] transition-colors cursor-pointer inline-flex items-center justify-center gap-0.5"
                 >
                   <Minus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2155,22 +2544,33 @@ export function NutritionView() {
                     setPortionGramsStr(raw);
                     const numeric = Math.round(parseNonNegativeDecimal(raw));
                     setSelectedPortionLabel(
-                      numeric > 0 ? `${numeric} g` : "Porción personalizada"
+                      numeric > 0
+                        ? `${numeric} g`
+                        : tr(locale, "Porción personalizada", "Custom portion")
                     );
                   }}
                   onBlur={() => {
-                    if (portionGramsStr.trim().length > 0 && parsedPortionGrams <= 0) {
-                      setPortionError("Ingresa una cantidad mayor a 0 gramos.");
+                    if (
+                      portionGramsStr.trim().length > 0 &&
+                      parsedPortionGrams <= 0
+                    ) {
+                      setPortionError(
+                        tr(
+                          locale,
+                          "Ingresa una cantidad mayor a 0 gramos.",
+                          "Enter an amount greater than 0 grams."
+                        )
+                      );
                     }
                   }}
-                  className="min-h-12 w-full flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-center text-lg font-bold tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-action)] focus:outline-none"
+                  className="min-h-12 min-w-0 w-full flex-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3 text-center text-lg font-bold tabular-nums text-[var(--text-primary)] focus:border-[var(--accent-action)] focus:outline-none"
                   style={{ fontSize: "max(1rem, 1.125rem)" }}
                 />
 
                 <button
                   type="button"
                   onClick={() => adjustPortionGrams(15)}
-                  aria-label="Sumar 15 gramos"
+                  aria-label={tr(locale, "Sumar 15 gramos", "Add 15 grams")}
                   className="min-h-12 min-w-14 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-2.5 text-xs font-bold tabular-nums text-[var(--text-primary)] hover:bg-[var(--bg-muted)] transition-colors cursor-pointer inline-flex items-center justify-center gap-0.5"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
@@ -2194,33 +2594,33 @@ export function NutritionView() {
               aria-live="polite"
               className="grid grid-cols-4 gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)]/70 p-3 text-center tabular-nums"
             >
-              <div>
-                <div className="text-[10px] font-bold uppercase text-[var(--text-secondary)]">
-                  Energía
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase text-[var(--text-secondary)] truncate">
+                  {tr(locale, "Energía", "Energy")}
                 </div>
                 <div className="text-sm font-bold text-[var(--text-primary)]">
                   {scaledPreview.kcal} kcal
                 </div>
               </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase text-[var(--accent-sage)]">
-                  Proteína
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase text-[var(--accent-sage)] truncate">
+                  {tr(locale, "Proteína", "Protein")}
                 </div>
                 <div className="text-sm font-bold text-[var(--accent-sage)]">
                   {formatMacroValue(scaledPreview.proteinG)} g
                 </div>
               </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase text-[var(--text-secondary)]">
-                  Carbos
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase text-[var(--text-secondary)] truncate">
+                  {tr(locale, "Carbos", "Carbs")}
                 </div>
                 <div className="text-sm font-bold text-[var(--text-primary)]">
                   {formatMacroValue(scaledPreview.carbsG)} g
                 </div>
               </div>
-              <div>
-                <div className="text-[10px] font-bold uppercase text-[var(--text-secondary)]">
-                  Grasas
+              <div className="min-w-0">
+                <div className="text-[10px] font-bold uppercase text-[var(--text-secondary)] truncate">
+                  {tr(locale, "Grasas", "Fats")}
                 </div>
                 <div className="text-sm font-bold text-[var(--text-primary)]">
                   {formatMacroValue(scaledPreview.fatG)} g
@@ -2231,14 +2631,14 @@ export function NutritionView() {
             {/* Confirm / Adjust MealSlot Radio Group */}
             <fieldset className="space-y-2">
               <legend className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                Confirmar comida destino
+                {tr(locale, "Confirmar comida destino", "Confirm target meal")}
               </legend>
               <div className="grid grid-cols-2 gap-2">
                 {MEAL_SLOT_ORDER.map((slot) => {
                   const modalSlotId = `${baseId}-modal-slot-${slot}`;
                   const checked = portionModalSlot === slot;
                   return (
-                    <div key={slot} className="relative">
+                    <div key={slot} className="relative min-w-0">
                       <input
                         type="radio"
                         id={modalSlotId}
@@ -2256,7 +2656,7 @@ export function NutritionView() {
                             : "border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         }`}
                       >
-                        {SLOT_SHORT_LABELS[slot]}
+                        <span className="truncate">{slotShortLabels[slot]}</span>
                       </label>
                     </div>
                   );
@@ -2270,14 +2670,14 @@ export function NutritionView() {
                 onClick={() => setSelectedFood(null)}
                 className="min-h-12 px-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
-                Cancelar
+                {tr(locale, "Cancelar", "Cancel")}
               </button>
               <button
                 type="submit"
                 className="min-h-12 px-5 rounded-2xl bg-[var(--accent-action)] text-white text-sm font-bold hover:opacity-95 cursor-pointer inline-flex items-center gap-1.5"
               >
                 <Check className="w-4 h-4" aria-hidden="true" />
-                <span>Registrar alimento</span>
+                <span>{tr(locale, "Registrar alimento", "Log food")}</span>
               </button>
             </div>
           </form>
@@ -2290,8 +2690,16 @@ export function NutritionView() {
       <ModalDialog
         open={isComboModalOpen}
         onClose={() => setIsComboModalOpen(false)}
-        title="Guardar comida actual como Combo"
-        subtitle={`Guarda los ${activeSlotLogs.length} alimentos de ${SLOT_SHORT_LABELS[activeMealSlot]} para sumarlos en 1 toque cuando quieras.`}
+        title={tr(
+          locale,
+          "Guardar comida actual como Combo",
+          "Save current meal as Combo"
+        )}
+        subtitle={tr(
+          locale,
+          `Guarda los ${activeSlotLogs.length} alimentos de ${slotShortLabels[activeMealSlot]} para sumarlos en 1 toque cuando quieras.`,
+          `Save all ${activeSlotLogs.length} items from ${slotShortLabels[activeMealSlot]} for 1-tap logging anytime.`
+        )}
       >
         <form
           method="POST"
@@ -2305,7 +2713,8 @@ export function NutritionView() {
               htmlFor={comboTitleInputId}
               className="block text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
             >
-              Nombre del combo <span aria-hidden="true">*</span>
+              {tr(locale, "Nombre del combo", "Combo name")}{" "}
+              <span aria-hidden="true">*</span>
             </label>
             <input
               ref={comboTitleInputRef}
@@ -2327,12 +2736,20 @@ export function NutritionView() {
                   newComboTitle.trim().length < 2
                 ) {
                   setNewComboError(
-                    "Escribe un nombre corto para identificar tu combo."
+                    tr(
+                      locale,
+                      "Escribe un nombre corto para identificar tu combo.",
+                      "Enter a short name to identify your combo."
+                    )
                   );
                 }
               }}
-              placeholder="Ej. Mi desayuno post-entreno"
-              className="min-h-12 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 text-base text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
+              placeholder={tr(
+                locale,
+                "Ej. Mi desayuno post-entreno",
+                "E.g. Post-workout breakfast"
+              )}
+              className="min-h-12 min-w-0 w-full rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 text-base text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--accent-action)] focus:outline-none"
               style={{ fontSize: "max(1rem, 1em)" }}
             />
             {newComboError && (
@@ -2355,7 +2772,7 @@ export function NutritionView() {
                 key={item.id}
                 className="px-3.5 py-2 flex items-center justify-between gap-2 text-xs tabular-nums"
               >
-                <span className="font-semibold text-[var(--text-primary)] truncate">
+                <span className="min-w-0 font-semibold text-[var(--text-primary)] truncate">
                   {item.foodName} ({item.portionLabel})
                 </span>
                 <span className="text-[var(--text-secondary)] shrink-0">
@@ -2371,13 +2788,13 @@ export function NutritionView() {
               onClick={() => setIsComboModalOpen(false)}
               className="min-h-12 px-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
-              Cancelar
+              {tr(locale, "Cancelar", "Cancel")}
             </button>
             <button
               type="submit"
               className="min-h-12 px-5 rounded-2xl bg-[var(--accent-action)] text-white text-sm font-bold hover:opacity-95 cursor-pointer"
             >
-              Guardar Combo
+              {tr(locale, "Guardar Combo", "Save Combo")}
             </button>
           </div>
         </form>
@@ -2389,8 +2806,12 @@ export function NutritionView() {
       <ModalDialog
         open={isCameraModalOpen}
         onClose={() => setIsCameraModalOpen(false)}
-        title="Escanear código de barras"
-        subtitle="Lectura local EAN-13 / EAN-8 / UPC-A sin subir imágenes."
+        title={tr(locale, "Escanear código de barras", "Scan barcode")}
+        subtitle={tr(
+          locale,
+          "Lectura local EAN-13 / EAN-8 / UPC-A sin subir imágenes.",
+          "Local EAN-13 / EAN-8 / UPC-A scan without uploading images."
+        )}
       >
         <div className="space-y-3.5">
           <div className="overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-muted)] aspect-4/3 flex items-center justify-center">
@@ -2400,7 +2821,11 @@ export function NutritionView() {
               playsInline
               width={640}
               height={480}
-              aria-label="Vista previa de cámara para escanear código de barras"
+              aria-label={tr(
+                locale,
+                "Vista previa de cámara para escanear código de barras",
+                "Camera preview for scanning barcodes"
+              )}
               className="w-full h-full object-cover"
             />
           </div>
@@ -2421,7 +2846,7 @@ export function NutritionView() {
               onClick={() => setIsCameraModalOpen(false)}
               className="min-h-11 px-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-muted)] cursor-pointer"
             >
-              Usar teclado numérico
+              {tr(locale, "Usar teclado numérico", "Use numeric keypad")}
             </button>
           </div>
         </div>

@@ -12,6 +12,7 @@ import React, {
 import {
   ActiveMissionSession,
   AdaptiveNutritionTargets,
+  AppLocale,
   AttributeKey,
   BodyMeasurementSnapshot,
   DuoOperationState,
@@ -65,9 +66,25 @@ import {
   MOB_EMOTION_META,
 } from "@/lib/mob-meter-domain";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import {
+  CloudSyncStatus,
+  mergeDuoStagesFromPartner,
+  pickPreferredSnapshot,
+  pullCloudStateSnapshot,
+  pushCloudStateSnapshot,
+  sendSupabaseMagicLink,
+} from "@/lib/supabase-sync";
+import {
+  getAchievementsCatalog,
+  getFlashEventsPool,
+  getStarterHabitTemplates,
+  normalizeAppLocale,
+  tr,
+} from "@/lib/i18n";
 import { soundEngine } from "@/lib/sound";
 
 const STORAGE_KEY = "mob-app-state-v1";
+const STORAGE_UPDATED_AT_KEY = "mob-app-updated-at-v1";
 const RESPECT_SALUTE_MESSAGE =
   "¡Buen esfuerzo! El trabajo constante nunca traiciona.";
 
@@ -509,6 +526,7 @@ function buildInitialState(): MobState {
   const tomorrow = getLocalDateKey(1);
 
   return {
+    locale: "es",
     onboarded: false,
     userName: "",
     momentum: 48,
@@ -639,12 +657,20 @@ function buildInitialState(): MobState {
 
 interface MobContextValue {
   state: MobState;
+  locale: AppLocale;
+  setLocale: (locale: AppLocale) => void;
   hydrated: boolean;
   todayKey: string;
   activeMission: ActiveMissionSession | null;
   toasts: ToastNotice[];
   todayFlashEvent: FlashEvent | null;
   cloudConnected: boolean;
+  cloudUserEmail: string | null;
+  cloudSyncStatus: CloudSyncStatus;
+  cloudLastSyncedAt: string | null;
+  sendCloudMagicLink: (email: string) => Promise<{ ok: boolean; message: string }>;
+  signOutCloud: () => Promise<void>;
+  syncCloudNow: () => Promise<void>;
   requestedProgressTab: ProgressSubTab;
   setRequestedProgressTab: (tab: ProgressSubTab) => void;
   missionStamp: MissionPassedStamp | null;
@@ -740,9 +766,17 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
   const [missionStamp, setMissionStamp] = useState<MissionPassedStamp | null>(null);
   const [activeHundredMoment, setActiveHundredMoment] =
     useState<MobHundredMoment | null>(null);
+  const [cloudUserId, setCloudUserId] = useState<string | null>(null);
+  const [cloudUserEmail, setCloudUserEmail] = useState<string | null>(null);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>(
+    isSupabaseConfigured ? "ready" : "local"
+  );
+  const [cloudLastSyncedAt, setCloudLastSyncedAt] = useState<string | null>(null);
 
   const stampTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastHundredSoundTsRef = useRef<number>(0);
+  const cloudPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const applyingRemoteSnapshotRef = useRef<boolean>(false);
 
   const pushToast = useCallback(
     (title: string, subtitle?: string, tone: ToastNotice["tone"] = "sage") => {
@@ -801,6 +835,7 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
         setState((prev) => ({
           ...prev,
           ...parsed,
+          locale: normalizeAppLocale(parsed.locale ?? prev.locale),
           mobCharge:
             typeof parsed.mobCharge === "number" &&
             Number.isFinite(parsed.mobCharge)
@@ -884,16 +919,180 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
     setHydrated(true);
   }, []);
 
-  // Persist changes
+  // Persist changes locally and sync <html lang>
   useEffect(() => {
     if (!hydrated) return;
     soundEngine.soundEnabled = state.soundEnabled;
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = state.locale;
+    }
+    const nowIso = new Date().toISOString();
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      if (!applyingRemoteSnapshotRef.current) {
+        localStorage.setItem(STORAGE_UPDATED_AT_KEY, nowIso);
+      }
     } catch {
       // ignore quota errors
     }
+    applyingRemoteSnapshotRef.current = false;
   }, [state, hydrated]);
+
+  // Supabase Auth session listener + initial cloud snapshot pull
+  useEffect(() => {
+    if (!hydrated || !supabase) return;
+    let active = true;
+
+    const handleUserSession = async (userId: string | null, email: string | null) => {
+      if (!active) return;
+      setCloudUserId(userId);
+      setCloudUserEmail(email);
+      if (!userId) {
+        setCloudSyncStatus("ready");
+        return;
+      }
+
+      setCloudSyncStatus("syncing");
+      const remote = await pullCloudStateSnapshot(userId);
+      if (!active) return;
+
+      if (remote.error) {
+        setCloudSyncStatus("error");
+        return;
+      }
+
+      let localUpdatedAtIso: string | null = null;
+      try {
+        localUpdatedAtIso = localStorage.getItem(STORAGE_UPDATED_AT_KEY);
+      } catch {
+        // ignore
+      }
+
+      if (remote.payload) {
+        setState((prev) => {
+          const decision = pickPreferredSnapshot({
+            localState: prev,
+            localUpdatedAtIso,
+            remotePayload: remote.payload,
+            remoteUpdatedAtIso: remote.updatedAt,
+          });
+          if (decision.chosen === "remote") {
+            applyingRemoteSnapshotRef.current = true;
+            return decision.mergedState;
+          }
+          return prev;
+        });
+      }
+
+      const syncedIso = new Date().toISOString();
+      setCloudLastSyncedAt(syncedIso);
+      setCloudSyncStatus("synced");
+    };
+
+    supabase.auth.getSession().then(({ data }) => {
+      const user = data.session?.user;
+      void handleUserSession(user?.id ?? null, user?.email ?? null);
+    });
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((_event, session) => {
+      const user = session?.user;
+      void handleUserSession(user?.id ?? null, user?.email ?? null);
+    });
+
+    return () => {
+      active = false;
+      authSub.subscription.unsubscribe();
+    };
+  }, [hydrated]);
+
+  // Debounced automatic Cloud Snapshot push when authenticated
+  useEffect(() => {
+    if (!hydrated || !supabase || !cloudUserId) return;
+    if (cloudPushTimerRef.current) {
+      clearTimeout(cloudPushTimerRef.current);
+    }
+    cloudPushTimerRef.current = setTimeout(async () => {
+      const updatedIso = new Date().toISOString();
+      setCloudSyncStatus("syncing");
+      const res = await pushCloudStateSnapshot(cloudUserId, state, updatedIso);
+      if (res.ok) {
+        setCloudLastSyncedAt(updatedIso);
+        setCloudSyncStatus("synced");
+      } else {
+        setCloudSyncStatus("error");
+      }
+    }, 1200);
+
+    return () => {
+      if (cloudPushTimerRef.current) {
+        clearTimeout(cloudPushTimerRef.current);
+      }
+    };
+  }, [state, hydrated, cloudUserId]);
+
+  const setLocale = useCallback((nextLocale: AppLocale) => {
+    soundEngine.playTap();
+    const clean = normalizeAppLocale(nextLocale);
+    setState((prev) => (prev.locale === clean ? prev : { ...prev, locale: clean }));
+  }, []);
+
+  const sendCloudMagicLink = useCallback(
+    async (email: string) => {
+      const origin =
+        typeof window !== "undefined" ? window.location.origin : undefined;
+      return sendSupabaseMagicLink(email, state.locale, origin);
+    },
+    [state.locale]
+  );
+
+  const signOutCloud = useCallback(async () => {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setCloudUserId(null);
+    setCloudUserEmail(null);
+    setCloudSyncStatus("ready");
+    pushToast(
+      tr(state.locale, "Sesión Cloud cerrada", "Cloud session signed out"),
+      tr(
+        state.locale,
+        "Tus datos siguen guardados localmente en este dispositivo.",
+        "Your data remains safely stored locally on this device."
+      ),
+      "sage"
+    );
+  }, [pushToast, state.locale]);
+
+  const syncCloudNow = useCallback(async () => {
+    if (!supabase || !cloudUserId) return;
+    setCloudSyncStatus("syncing");
+    const nowIso = new Date().toISOString();
+    const res = await pushCloudStateSnapshot(cloudUserId, state, nowIso);
+    if (res.ok) {
+      setCloudLastSyncedAt(nowIso);
+      setCloudSyncStatus("synced");
+      pushToast(
+        tr(state.locale, "Nube sincronizada", "Cloud synced"),
+        tr(
+          state.locale,
+          "Tu progreso ya está respaldado en Supabase.",
+          "Your progress is backed up in Supabase."
+        ),
+        "sage"
+      );
+    } else {
+      setCloudSyncStatus("error");
+      pushToast(
+        tr(state.locale, "Error al sincronizar", "Sync error"),
+        res.error ||
+          tr(
+            state.locale,
+            "Verifica que hayas ejecutado supabase/schema.sql.",
+            "Verify that you ran supabase/schema.sql."
+          ),
+        "action"
+      );
+    }
+  }, [cloudUserId, pushToast, state]);
 
   // Cross-tab BroadcastChannel + Optional Supabase Realtime for Duo nudges/SOS
   useEffect(() => {
@@ -944,8 +1143,50 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
                     ...prev.duo.nudges,
                   ].slice(0, 8),
                 },
-              }))
-              pushToast(`Toque de ${state.duo.partnerName}`, String(payload.label), "action");
+              }));
+              pushToast(
+                tr(
+                  state.locale,
+                  `Toque de ${state.duo.partnerName}`,
+                  `Nudge from ${state.duo.partnerName}`
+                ),
+                String(payload.label),
+                "action"
+              );
+            })
+            .on("broadcast", { event: "duo_progress" }, ({ payload }) => {
+              if (!payload || typeof payload !== "object") return;
+              setState((prev) => ({
+                ...prev,
+                duo: {
+                  ...prev.duo,
+                  partnerName:
+                    typeof payload.senderName === "string" && payload.senderName.trim()
+                      ? payload.senderName.trim()
+                      : prev.duo.partnerName,
+                  partnerTodayPct:
+                    typeof payload.todayPct === "number"
+                      ? Math.max(0, Math.min(100, Math.round(payload.todayPct)))
+                      : prev.duo.partnerTodayPct,
+                  partnerMomentum:
+                    typeof payload.momentum === "number"
+                      ? Math.max(0, Math.min(100, Math.round(payload.momentum)))
+                      : prev.duo.partnerMomentum,
+                  partnerMainMissionDone:
+                    typeof payload.mainMissionDone === "boolean"
+                      ? payload.mainMissionDone
+                      : prev.duo.partnerMainMissionDone,
+                },
+                duoOperation: {
+                  ...prev.duoOperation,
+                  stages: mergeDuoStagesFromPartner(
+                    prev.duoOperation.stages,
+                    Array.isArray(payload.completedStageIds)
+                      ? payload.completedStageIds
+                      : undefined
+                  ),
+                },
+              }));
             })
             .subscribe()
         : null;
@@ -1019,13 +1260,22 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (newlyUnlocked.length > 0) {
-        const firstAch = ACHIEVEMENTS_CATALOG.find((a) => a.id === newlyUnlocked[0]);
+        const localizedCatalog = getAchievementsCatalog(draft.locale);
+        const firstAch = localizedCatalog.find((a) => a.id === newlyUnlocked[0]);
         if (firstAch) {
           setTimeout(() => {
             if (!extraFlags?.mobHundredDetonation) {
               soundEngine.playMedal("gold");
             }
-            pushToast(`Logro desbloqueado: ${firstAch.title}`, firstAch.description, "gold");
+            pushToast(
+              tr(
+                draft.locale,
+                `Logro desbloqueado: ${firstAch.title}`,
+                `Achievement unlocked: ${firstAch.title}`
+              ),
+              firstAch.description,
+              "gold"
+            );
           }, 180);
         }
       }
@@ -1130,26 +1380,27 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
       customFirstMission?: string;
     }) => {
       soundEngine.playMedal("silver");
-      const chosenTemplates = STARTER_HABIT_TEMPLATES.filter((t) =>
-        selectedTemplateIds.includes(t.id)
-      );
-      const templatesToUse =
-        chosenTemplates.length > 0 ? chosenTemplates : STARTER_HABIT_TEMPLATES.slice(0, 3);
-
-      const createdHabits: Habit[] = templatesToUse.map((tpl, idx) => ({
-        id: `hab-${Date.now()}-${idx}`,
-        title: tpl.title,
-        icon: tpl.icon,
-        timeOfDay: tpl.timeOfDay,
-        primaryAttribute: tpl.primaryAttribute,
-        secondaryAttribute: tpl.secondaryAttribute,
-        tiers: tpl.tiers,
-        isSharedDuo: Boolean(tpl.isSharedDuo),
-        activeDays: [0, 1, 2, 3, 4, 5, 6],
-        createdAt: new Date().toISOString(),
-      }));
-
       setState((prev) => {
+        const localizedPool = getStarterHabitTemplates(prev.locale);
+        const chosenTemplates = localizedPool.filter((t) =>
+          selectedTemplateIds.includes(t.id)
+        );
+        const templatesToUse =
+          chosenTemplates.length > 0 ? chosenTemplates : localizedPool.slice(0, 3);
+
+        const createdHabits: Habit[] = templatesToUse.map((tpl, idx) => ({
+          id: `hab-${Date.now()}-${idx}`,
+          title: tpl.title,
+          icon: tpl.icon,
+          timeOfDay: tpl.timeOfDay,
+          primaryAttribute: tpl.primaryAttribute,
+          secondaryAttribute: tpl.secondaryAttribute,
+          tiers: tpl.tiers,
+          isSharedDuo: Boolean(tpl.isSharedDuo),
+          activeDays: [0, 1, 2, 3, 4, 5, 6],
+          createdAt: new Date().toISOString(),
+        }));
+
         const updatedTasks = [...prev.tasks];
         if (customFirstMission && customFirstMission.trim()) {
           updatedTasks[0] = {
@@ -1162,7 +1413,8 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
         return {
           ...prev,
           onboarded: true,
-          userName: userName.trim() || "Jugador",
+          userName:
+            userName.trim() || tr(prev.locale, "Jugador", "Player"),
           habits: createdHabits,
           tasks: updatedTasks,
           duo: {
@@ -1173,9 +1425,17 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
         };
       });
 
-      pushToast("¡MOB listo!", "Empieza por un Bronce rápido o tu Misión Principal.", "sage");
+      pushToast(
+        tr(state.locale, "¡MOB listo!", "MOB ready!"),
+        tr(
+          state.locale,
+          "Empieza por un Bronce rápido o tu Misión Principal.",
+          "Start with a quick Bronze or your Main Mission."
+        ),
+        "sage"
+      );
     },
-    [todayKey, pushToast]
+    [todayKey, pushToast, state.locale]
   );
 
   const logHabitTier = useCallback(
@@ -2652,21 +2912,35 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
     ) {
       return null;
     }
+    const localizedEvents = getFlashEventsPool(state.locale);
     const daySeed = todayKey
       .split("-")
       .reduce((acc, part) => acc + Number(part || 0), 0);
-    return FLASH_EVENTS_POOL[daySeed % FLASH_EVENTS_POOL.length];
-  }, [state.dismissedFlashDate, state.completedFlashDates, todayKey]);
+    return localizedEvents[daySeed % localizedEvents.length];
+  }, [
+    state.dismissedFlashDate,
+    state.completedFlashDates,
+    state.locale,
+    todayKey,
+  ]);
 
   const value = useMemo<MobContextValue>(
     () => ({
       state,
+      locale: state.locale,
+      setLocale,
       hydrated,
       todayKey,
       activeMission,
       toasts,
       todayFlashEvent,
       cloudConnected: isSupabaseConfigured,
+      cloudUserEmail,
+      cloudSyncStatus,
+      cloudLastSyncedAt,
+      sendCloudMagicLink,
+      signOutCloud,
+      syncCloudNow,
       requestedProgressTab,
       setRequestedProgressTab,
       missionStamp,
@@ -2718,11 +2992,18 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       state,
+      setLocale,
       hydrated,
       todayKey,
       activeMission,
       toasts,
       todayFlashEvent,
+      cloudUserEmail,
+      cloudSyncStatus,
+      cloudLastSyncedAt,
+      sendCloudMagicLink,
+      signOutCloud,
+      syncCloudNow,
       requestedProgressTab,
       missionStamp,
       dismissMissionStamp,

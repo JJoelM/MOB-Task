@@ -19,11 +19,20 @@ import {
   buildEvolutionCsv,
   computeSeriesWithDeltas,
   filterByDayWindow,
-  MORPHOLOGICAL_PROFILES,
 } from "@/lib/fitness-domain";
 import { evaluateDailyNutritionMedal } from "@/lib/nutrition-domain";
-import { formatHumanDate } from "@/lib/templates";
-import { BodyMeasurementSnapshot, MealSlot, MedalTier } from "@/types/mob";
+import {
+  formatLocalizedDate,
+  getMedalLabel,
+  getMorphologicalProfiles,
+  tr,
+} from "@/lib/i18n";
+import {
+  AppLocale,
+  BodyMeasurementSnapshot,
+  MealSlot,
+  MedalTier,
+} from "@/types/mob";
 
 type EvolutionArea = "habits" | "gym" | "body" | "nutrition";
 type DayWindowOption = 28 | 90 | "all";
@@ -170,9 +179,12 @@ function formatNum(val: number, decimals = 1): string {
 function formatSignedDelta(
   delta: number | null,
   unit: string,
-  decimals = 1
+  decimals = 1,
+  locale: AppLocale = "es"
 ): string {
-  if (delta === null || !Number.isFinite(delta)) return "Inicio";
+  if (delta === null || !Number.isFinite(delta)) {
+    return tr(locale, "Inicio", "Start");
+  }
   if (delta === 0) return `0 ${unit}`.trim();
   const sign = delta > 0 ? "+" : "";
   return `${sign}${formatNum(delta, decimals)} ${unit}`.trim();
@@ -198,7 +210,107 @@ function buildMonotoneSmoothPath(points: Array<{ x: number; y: number }>): strin
 }
 
 export function EvolutionStatsSection() {
-  const { state, todayKey, nutritionTargets, setRequestedProgressTab } = useMob();
+  const {
+    state,
+    locale,
+    todayKey,
+    nutritionTargets,
+    setRequestedProgressTab,
+  } = useMob();
+
+  const localizedProfiles = useMemo(
+    () => getMorphologicalProfiles(locale),
+    [locale]
+  );
+
+  const bodyMetrics = useMemo<BodyMetricMeta[]>(
+    () => [
+      {
+        key: "waist",
+        label: tr(locale, "Cintura (cm)", "Waist (cm)"),
+        shortLabel: tr(locale, "Cintura", "Waist"),
+        unit: "cm",
+        decimals: 1,
+        positiveDirection: "down",
+        extract: (s) => s.waistCm,
+      },
+      {
+        key: "weight",
+        label: tr(locale, "Peso (kg)", "Weight (kg)"),
+        shortLabel: tr(locale, "Peso", "Weight"),
+        unit: "kg",
+        decimals: 1,
+        positiveDirection: "neutral",
+        extract: (s) => s.weightKg,
+      },
+      {
+        key: "bodyFat",
+        label: tr(locale, "% Grasa US Navy", "US Navy Body Fat %"),
+        shortLabel: tr(locale, "% Grasa US Navy", "US Navy BF %"),
+        unit: "%",
+        decimals: 1,
+        positiveDirection: "down",
+        extract: (s) => s.estimatedBodyFatPct,
+      },
+      {
+        key: "shoulders",
+        label: tr(locale, "Hombros (cm)", "Shoulders (cm)"),
+        shortLabel: tr(locale, "Hombros", "Shoulders"),
+        unit: "cm",
+        decimals: 1,
+        positiveDirection: "up",
+        extract: (s) => s.shouldersCm,
+      },
+      {
+        key: "biceps",
+        label: tr(locale, "Bíceps (cm)", "Biceps (cm)"),
+        shortLabel: tr(locale, "Bíceps", "Biceps"),
+        unit: "cm",
+        decimals: 1,
+        positiveDirection: "up",
+        extract: (s) => s.bicepsCm,
+      },
+    ],
+    [locale]
+  );
+
+  const nutritionMetrics = useMemo<NutritionMetricMeta[]>(
+    () => [
+      {
+        key: "protein",
+        label: tr(locale, "Proteína diaria (g)", "Daily Protein (g)"),
+        unit: "g",
+        decimals: 1,
+        strokeVar: "var(--accent-sage)",
+      },
+      {
+        key: "kcal",
+        label: tr(locale, "Energía diaria (kcal)", "Daily Energy (kcal)"),
+        unit: "kcal",
+        decimals: 0,
+        strokeVar: "var(--accent-action)",
+      },
+      {
+        key: "water",
+        label: tr(locale, "Hidratación (ml)", "Hydration (ml)"),
+        unit: "ml",
+        decimals: 0,
+        strokeVar: "var(--accent-focus)",
+      },
+    ],
+    [locale]
+  );
+
+  const windowOptions = useMemo<
+    Array<{ value: DayWindowOption; label: string }>
+  >(
+    () => [
+      { value: 28, label: tr(locale, "4 sem", "4 wks") },
+      { value: 90, label: tr(locale, "3 meses", "3 mos") },
+      { value: "all", label: tr(locale, "Todo", "All") },
+    ],
+    [locale]
+  );
 
   const defaultExerciseId = useMemo(() => {
     const benchHasSets = state.gymSets.some((s) => s.exerciseId === "ex-bench");
@@ -239,15 +351,15 @@ export function EvolutionStatsSection() {
 
   const activeBodyMeta = useMemo(
     () =>
-      BODY_METRICS.find((m) => m.key === selectedBodyMetric) ?? BODY_METRICS[0],
-    [selectedBodyMetric]
+      bodyMetrics.find((m) => m.key === selectedBodyMetric) ?? bodyMetrics[0],
+    [bodyMetrics, selectedBodyMetric]
   );
 
   const activeNutritionMeta = useMemo(
     () =>
-      NUTRITION_METRICS.find((m) => m.key === selectedNutritionMetric) ??
-      NUTRITION_METRICS[0],
-    [selectedNutritionMetric]
+      nutritionMetrics.find((m) => m.key === selectedNutritionMetric) ??
+      nutritionMetrics[0],
+    [nutritionMetrics, selectedNutritionMetric]
   );
 
   // 1. Aggregate Habits & Inertia Daily Series
@@ -314,21 +426,33 @@ export function EvolutionStatsSection() {
     const points: NormalizedPoint[] = series.map((s) => {
       const d = s.item;
       const parts: string[] = [];
-      if (d.gold > 0) parts.push(`${d.gold} Oro`);
-      if (d.silver > 0) parts.push(`${d.silver} Plata`);
-      if (d.bronze > 0) parts.push(`${d.bronze} Bronce`);
+      if (d.gold > 0) parts.push(`${d.gold} ${getMedalLabel("gold", locale)}`);
+      if (d.silver > 0)
+        parts.push(`${d.silver} ${getMedalLabel("silver", locale)}`);
+      if (d.bronze > 0)
+        parts.push(`${d.bronze} ${getMedalLabel("bronze", locale)}`);
       if (d.minutes > 0) parts.push(`${d.minutes} min`);
 
       return {
         id: `hab-day-${s.date}`,
         date: s.date,
         value: s.value,
-        formattedValue: `${s.value} ${s.value === 1 ? "medalla" : "medallas"}`,
+        formattedValue:
+          locale === "en"
+            ? `${s.value} ${s.value === 1 ? "medal" : "medals"}`
+            : `${s.value} ${s.value === 1 ? "medalla" : "medallas"}`,
         deltaFromPrev: s.deltaFromPrev,
         deltaFromFirst: s.deltaFromFirst,
-        formattedDeltaPrev: formatSignedDelta(s.deltaFromPrev, "med.", 0),
+        formattedDeltaPrev: formatSignedDelta(
+          s.deltaFromPrev,
+          "med.",
+          0,
+          locale
+        ),
         isPositiveDelta: s.deltaFromPrev !== null && s.deltaFromPrev > 0,
-        detailText: parts.join(" · ") || "Acción registrada",
+        detailText:
+          parts.join(" · ") ||
+          tr(locale, "Acción registrada", "Logged action"),
       };
     });
 
@@ -340,7 +464,7 @@ export function EvolutionStatsSection() {
       minutesTotal,
       activeDaysCount: windowed.length,
     };
-  }, [state.habitLogs, state.tasks, todayKey, dayWindow]);
+  }, [state.habitLogs, state.tasks, todayKey, dayWindow, locale]);
 
   // 2. Aggregate Gym / Strength Series
   const gymAnalysis = useMemo(() => {
@@ -377,7 +501,7 @@ export function EvolutionStatsSection() {
       formattedValue: `${s.value.toFixed(1)} kg`,
       deltaFromPrev: s.deltaFromPrev,
       deltaFromFirst: s.deltaFromFirst,
-      formattedDeltaPrev: formatSignedDelta(s.deltaFromPrev, "kg", 1),
+      formattedDeltaPrev: formatSignedDelta(s.deltaFromPrev, "kg", 1, locale),
       isPositiveDelta: s.deltaFromPrev !== null && s.deltaFromPrev > 0,
       detailText: `${formatNum(s.item.weightKg, 1)} kg × ${
         s.item.reps
@@ -393,7 +517,7 @@ export function EvolutionStatsSection() {
       setsCount: windowed.length,
       cumulativeDelta,
     };
-  }, [activeExercise, state.gymSets, todayKey, dayWindow]);
+  }, [activeExercise, state.gymSets, todayKey, dayWindow, locale]);
 
   // 3. Aggregate Body & Measurements Series
   const bodyAnalysis = useMemo(() => {
@@ -428,8 +552,11 @@ export function EvolutionStatsSection() {
 
     const points: NormalizedPoint[] = series.map((s) => {
       const snap = s.item;
-      const profileLabel = MORPHOLOGICAL_PROFILES[snap.morphologicalProfile].label;
-      const modeLabel = snap.modeUsed === "assisted" ? "Asistido" : "Solo";
+      const profileLabel = localizedProfiles[snap.morphologicalProfile].label;
+      const modeLabel =
+        snap.modeUsed === "assisted"
+          ? tr(locale, "Asistido", "Assisted")
+          : tr(locale, "Solo", "Solo");
       return {
         id: snap.id,
         date: s.date,
@@ -442,7 +569,8 @@ export function EvolutionStatsSection() {
         formattedDeltaPrev: formatSignedDelta(
           s.deltaFromPrev,
           activeBodyMeta.unit,
-          activeBodyMeta.decimals
+          activeBodyMeta.decimals,
+          locale
         ),
         isPositiveDelta: isDeltaGood(s.deltaFromPrev),
         detailText: `WHtR ${snap.waistToHeightRatio.toFixed(
@@ -459,7 +587,14 @@ export function EvolutionStatsSection() {
         ? isDeltaGood(latestInSeries.deltaFromFirst)
         : false,
     };
-  }, [state.bodySnapshots, todayKey, dayWindow, activeBodyMeta]);
+  }, [
+    state.bodySnapshots,
+    todayKey,
+    dayWindow,
+    activeBodyMeta,
+    locale,
+    localizedProfiles,
+  ]);
 
   // 4. Aggregate Nutrition & Hydration Daily Series
   const nutritionAnalysis = useMemo(() => {
@@ -583,13 +718,22 @@ export function EvolutionStatsSection() {
       badgeTone?: "gold" | "silver" | "bronze";
     } => {
       if (medal === "gold") {
-        return { badgeText: "Medalla Oro", badgeTone: "gold" };
+        return {
+          badgeText: tr(locale, "Medalla Oro", "Gold Medal"),
+          badgeTone: "gold",
+        };
       }
       if (medal === "silver") {
-        return { badgeText: "Medalla Plata", badgeTone: "silver" };
+        return {
+          badgeText: tr(locale, "Medalla Plata", "Silver Medal"),
+          badgeTone: "silver",
+        };
       }
       if (medal === "bronze") {
-        return { badgeText: "Medalla Bronce", badgeTone: "bronze" };
+        return {
+          badgeText: tr(locale, "Medalla Bronce", "Bronze Medal"),
+          badgeTone: "bronze",
+        };
       }
       return {};
     };
@@ -614,12 +758,24 @@ export function EvolutionStatsSection() {
           formattedValue: `${Math.round(s.value)} ml`,
           deltaFromPrev: s.deltaFromPrev,
           deltaFromFirst: s.deltaFromFirst,
-          formattedDeltaPrev: formatSignedDelta(s.deltaFromPrev, "ml", 0),
+          formattedDeltaPrev: formatSignedDelta(
+            s.deltaFromPrev,
+            "ml",
+            0,
+            locale
+          ),
           isPositiveDelta: s.deltaFromPrev !== null && s.deltaFromPrev > 0,
-          detailText: `${glasses} ${
-            Number(glasses) === 1 ? "vaso" : "vasos"
-          } (250 ml) · Meta ref. ${nutritionTargets.waterTargetMl} ml`,
-          badgeText: metGoal ? "Meta hidratación" : undefined,
+          detailText:
+            locale === "en"
+              ? `${glasses} ${
+                  Number(glasses) === 1 ? "glass" : "glasses"
+                } (250 ml) · Ref. ${nutritionTargets.waterTargetMl} ml`
+              : `${glasses} ${
+                  Number(glasses) === 1 ? "vaso" : "vasos"
+                } (250 ml) · Meta ref. ${nutritionTargets.waterTargetMl} ml`,
+          badgeText: metGoal
+            ? tr(locale, "Meta hidratación", "Hydration goal")
+            : undefined,
           badgeTone: metGoal ? "sage" : undefined,
         };
       });
@@ -641,13 +797,25 @@ export function EvolutionStatsSection() {
             formattedValue: `${formatNum(s.value, 1)} g`,
             deltaFromPrev: s.deltaFromPrev,
             deltaFromFirst: s.deltaFromFirst,
-            formattedDeltaPrev: formatSignedDelta(s.deltaFromPrev, "g", 1),
+            formattedDeltaPrev: formatSignedDelta(
+              s.deltaFromPrev,
+              "g",
+              1,
+              locale
+            ),
             isPositiveDelta: s.deltaFromPrev !== null && s.deltaFromPrev > 0,
-            detailText: `${d.mealSlotsCount} ${
-              d.mealSlotsCount === 1 ? "comida" : "comidas"
-            } (${d.entryCount} reg.) · ${d.kcal} kcal${
-              d.waterMl > 0 ? ` · ${d.waterMl} ml agua` : ""
-            }`,
+            detailText:
+              locale === "en"
+                ? `${d.mealSlotsCount} ${
+                    d.mealSlotsCount === 1 ? "meal" : "meals"
+                  } (${d.entryCount} items) · ${d.kcal} kcal${
+                    d.waterMl > 0 ? ` · ${d.waterMl} ml water` : ""
+                  }`
+                : `${d.mealSlotsCount} ${
+                    d.mealSlotsCount === 1 ? "comida" : "comidas"
+                  } (${d.entryCount} reg.) · ${d.kcal} kcal${
+                    d.waterMl > 0 ? ` · ${d.waterMl} ml agua` : ""
+                  }`,
             ...badge,
           };
         }
@@ -666,13 +834,26 @@ export function EvolutionStatsSection() {
           formattedValue: `${Math.round(s.value)} kcal`,
           deltaFromPrev: s.deltaFromPrev,
           deltaFromFirst: s.deltaFromFirst,
-          formattedDeltaPrev: formatSignedDelta(s.deltaFromPrev, "kcal", 0),
+          formattedDeltaPrev: formatSignedDelta(
+            s.deltaFromPrev,
+            "kcal",
+            0,
+            locale
+          ),
           isPositiveDelta: movedCloserToTarget,
           detailText: `P ${formatNum(d.proteinG, 1)}g · C ${formatNum(
             d.carbsG,
             0
-          )}g · G ${formatNum(d.fatG, 0)}g · ${d.mealSlotsCount} ${
-            d.mealSlotsCount === 1 ? "comida" : "comidas"
+          )}g · ${tr(locale, "G", "F")} ${formatNum(d.fatG, 0)}g · ${
+            d.mealSlotsCount
+          } ${
+            locale === "en"
+              ? d.mealSlotsCount === 1
+                ? "meal"
+                : "meals"
+              : d.mealSlotsCount === 1
+              ? "comida"
+              : "comidas"
           }`,
           ...badge,
         };
@@ -712,6 +893,7 @@ export function EvolutionStatsSection() {
     todayKey,
     dayWindow,
     selectedNutritionMetric,
+    locale,
   ]);
 
   const activePoints: NormalizedPoint[] =
@@ -746,28 +928,40 @@ export function EvolutionStatsSection() {
   const tableConfig = useMemo(() => {
     if (activeArea === "gym") {
       return {
-        caption: `Historial de evolución en ${
-          activeExercise?.name ?? "ejercicio"
-        }`,
-        col1: "Fecha",
-        col2: "1RM estimado",
-        col3: "Δ vs anterior",
-        col4: "Serie y volumen",
-        chartTitle: `Curva de 1RM estimado · ${
-          activeExercise?.name ?? "Fuerza"
-        }`,
+        caption: tr(
+          locale,
+          `Historial de evolución en ${activeExercise?.name ?? "ejercicio"}`,
+          `Evolution history for ${activeExercise?.name ?? "exercise"}`
+        ),
+        col1: tr(locale, "Fecha", "Date"),
+        col2: tr(locale, "1RM estimado", "Est. 1RM"),
+        col3: tr(locale, "Δ vs anterior", "Δ vs previous"),
+        col4: tr(locale, "Serie y volumen", "Set & volume"),
+        chartTitle: tr(
+          locale,
+          `Curva de 1RM estimado · ${activeExercise?.name ?? "Fuerza"}`,
+          `Estimated 1RM curve · ${activeExercise?.name ?? "Strength"}`
+        ),
         strokeVar: "var(--accent-sage)",
         unit: "kg",
       };
     }
     if (activeArea === "body") {
       return {
-        caption: `Historial corporal de ${activeBodyMeta.label}`,
-        col1: "Fecha",
+        caption: tr(
+          locale,
+          `Historial corporal de ${activeBodyMeta.label}`,
+          `Body history for ${activeBodyMeta.label}`
+        ),
+        col1: tr(locale, "Fecha", "Date"),
         col2: activeBodyMeta.label,
-        col3: "Δ vs anterior",
-        col4: "Proporción y modo",
-        chartTitle: `Curva corporal · ${activeBodyMeta.label}`,
+        col3: tr(locale, "Δ vs anterior", "Δ vs previous"),
+        col4: tr(locale, "Proporción y modo", "Ratio & mode"),
+        chartTitle: tr(
+          locale,
+          `Curva corporal · ${activeBodyMeta.label}`,
+          `Body curve · ${activeBodyMeta.label}`
+        ),
         strokeVar: "var(--accent-action)",
         unit: activeBodyMeta.unit,
       };
@@ -775,25 +969,47 @@ export function EvolutionStatsSection() {
     if (activeArea === "nutrition") {
       const isWater = selectedNutritionMetric === "water";
       return {
-        caption: `Historial nutricional de ${activeNutritionMeta.label}`,
-        col1: "Fecha",
+        caption: tr(
+          locale,
+          `Historial nutricional de ${activeNutritionMeta.label}`,
+          `Nutrition history for ${activeNutritionMeta.label}`
+        ),
+        col1: tr(locale, "Fecha", "Date"),
         col2: activeNutritionMeta.label,
-        col3: "Δ vs anterior",
-        col4: isWater ? "Vasos y referencia" : "Comidas y medalla",
+        col3: tr(locale, "Δ vs anterior", "Δ vs previous"),
+        col4: isWater
+          ? tr(locale, "Vasos y referencia", "Glasses & target")
+          : tr(locale, "Comidas y medalla", "Meals & medal"),
         chartTitle: isWater
-          ? `Curva de hidratación · ${activeNutritionMeta.label}`
-          : `Curva nutricional · ${activeNutritionMeta.label}`,
+          ? tr(
+              locale,
+              `Curva de hidratación · ${activeNutritionMeta.label}`,
+              `Hydration curve · ${activeNutritionMeta.label}`
+            )
+          : tr(
+              locale,
+              `Curva nutricional · ${activeNutritionMeta.label}`,
+              `Nutrition curve · ${activeNutritionMeta.label}`
+            ),
         strokeVar: activeNutritionMeta.strokeVar,
         unit: activeNutritionMeta.unit,
       };
     }
     return {
-      caption: "Historial diario de hábitos y medallas",
-      col1: "Fecha",
-      col2: "Medallas del día",
-      col3: "Δ vs anterior",
-      col4: "Desglose B / P / O",
-      chartTitle: "Curva de consistencia · Medallas por día activo",
+      caption: tr(
+        locale,
+        "Historial diario de hábitos y medallas",
+        "Daily habits & medals history"
+      ),
+      col1: tr(locale, "Fecha", "Date"),
+      col2: tr(locale, "Medallas del día", "Daily medals"),
+      col3: tr(locale, "Δ vs anterior", "Δ vs previous"),
+      col4: tr(locale, "Desglose B / P / O", "B / S / G breakdown"),
+      chartTitle: tr(
+        locale,
+        "Curva de consistencia · Medallas por día activo",
+        "Consistency curve · Medals per active day"
+      ),
       strokeVar: "var(--accent-action)",
       unit: "",
     };
@@ -803,6 +1019,7 @@ export function EvolutionStatsSection() {
     activeBodyMeta,
     activeNutritionMeta,
     selectedNutritionMetric,
+    locale,
   ]);
 
   // SVG Chart Geometry (viewBox="0 0 640 200")
@@ -903,29 +1120,37 @@ export function EvolutionStatsSection() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
           role="group"
-          aria-label="Área de evolución"
+          aria-label={tr(locale, "Área de evolución", "Evolution area")}
           className="inline-flex flex-wrap gap-1.5"
         >
           {(
             [
               {
                 id: "habits" as const,
-                label: "Hábitos e Inercia",
+                label: tr(
+                  locale,
+                  "Hábitos e Inercia",
+                  "Habits & Momentum"
+                ),
                 icon: Activity,
               },
               {
                 id: "gym" as const,
-                label: "Fuerza / Gimnasio",
+                label: tr(locale, "Fuerza / Gimnasio", "Strength / Gym"),
                 icon: Dumbbell,
               },
               {
                 id: "body" as const,
-                label: "Cuerpo y Medidas",
+                label: tr(locale, "Cuerpo y Medidas", "Body & Measurements"),
                 icon: Ruler,
               },
               {
                 id: "nutrition" as const,
-                label: "Nutrición e Hidratación",
+                label: tr(
+                  locale,
+                  "Nutrición e Hidratación",
+                  "Nutrition & Hydration"
+                ),
                 icon: Utensils,
               },
             ] as const
@@ -957,10 +1182,10 @@ export function EvolutionStatsSection() {
         {/* Time Window Selector */}
         <div
           role="group"
-          aria-label="Ventana de tiempo"
+          aria-label={tr(locale, "Ventana de tiempo", "Time window")}
           className="inline-flex self-start sm:self-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1"
         >
-          {WINDOW_OPTIONS.map((win) => {
+          {windowOptions.map((win) => {
             const active = dayWindow === win.value;
             return (
               <button
@@ -991,7 +1216,7 @@ export function EvolutionStatsSection() {
             htmlFor={exerciseSelectId}
             className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]"
           >
-            Ejercicio analizado
+            {tr(locale, "Ejercicio analizado", "Analyzed exercise")}
           </label>
           <select
             id={exerciseSelectId}
@@ -1008,7 +1233,15 @@ export function EvolutionStatsSection() {
               ).length;
               return (
                 <option key={ex.id} value={ex.id}>
-                  {ex.name} ({count} {count === 1 ? "serie" : "series"})
+                  {ex.name} ({count}{" "}
+                  {locale === "en"
+                    ? count === 1
+                      ? "set"
+                      : "sets"
+                    : count === 1
+                    ? "serie"
+                    : "series"}
+                  )
                 </option>
               );
             })}
@@ -1021,23 +1254,31 @@ export function EvolutionStatsSection() {
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Métrica corporal
+              {tr(locale, "Métrica corporal", "Body metric")}
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)]">
               <Lock
                 className="w-3 h-3 text-[var(--text-tertiary)]"
                 aria-hidden="true"
               />
-              100% privado · Solo visible para ti
+              {tr(
+                locale,
+                "100% privado · Solo visible para ti",
+                "100% private · Visible only to you"
+              )}
             </span>
           </div>
 
           <div
             role="group"
-            aria-label="Seleccionar métrica corporal"
+            aria-label={tr(
+              locale,
+              "Seleccionar métrica corporal",
+              "Select body metric"
+            )}
             className="flex flex-wrap gap-1.5"
           >
-            {BODY_METRICS.map((metric) => {
+            {bodyMetrics.map((metric) => {
               const active = selectedBodyMetric === metric.key;
               return (
                 <button
@@ -1067,23 +1308,35 @@ export function EvolutionStatsSection() {
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-3.5 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Métrica nutricional e hidratación
+              {tr(
+                locale,
+                "Métrica nutricional e hidratación",
+                "Nutrition & hydration metric"
+              )}
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-secondary)]">
               <Lock
                 className="w-3 h-3 text-[var(--text-tertiary)]"
                 aria-hidden="true"
               />
-              100% privado · Solo en tu dispositivo/perfil
+              {tr(
+                locale,
+                "100% privado · Solo en tu dispositivo/perfil",
+                "100% private · Your device/profile only"
+              )}
             </span>
           </div>
 
           <div
             role="group"
-            aria-label="Seleccionar métrica nutricional"
+            aria-label={tr(
+              locale,
+              "Seleccionar métrica nutricional",
+              "Select nutrition metric"
+            )}
             className="flex flex-wrap gap-1.5"
           >
-            {NUTRITION_METRICS.map((metric) => {
+            {nutritionMetrics.map((metric) => {
               const active = selectedNutritionMetric === metric.key;
               const Icon = metric.key === "water" ? Droplets : Utensils;
               return (
@@ -1117,7 +1370,7 @@ export function EvolutionStatsSection() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Mejor 1RM actual
+              {tr(locale, "Mejor 1RM actual", "Current Best 1RM")}
             </div>
             <div className="mt-1.5 text-2xl font-bold text-[var(--text-primary)]">
               {gymAnalysis.best1Rm !== null
@@ -1126,16 +1379,26 @@ export function EvolutionStatsSection() {
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
               {gymAnalysis.bestSet
-                ? `Marca: ${formatNum(gymAnalysis.bestSet.weightKg, 1)} kg × ${
-                    gymAnalysis.bestSet.reps
-                  }`
-                : "Sin series en este periodo"}
+                ? tr(
+                    locale,
+                    `Marca: ${formatNum(gymAnalysis.bestSet.weightKg, 1)} kg × ${
+                      gymAnalysis.bestSet.reps
+                    }`,
+                    `Best: ${formatNum(gymAnalysis.bestSet.weightKg, 1)} kg × ${
+                      gymAnalysis.bestSet.reps
+                    }`
+                  )
+                : tr(locale, "Sin series en este periodo", "No sets in this window")}
             </div>
           </div>
 
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Mejora acumulada (Δ desde inicio)
+              {tr(
+                locale,
+                "Mejora acumulada (Δ desde inicio)",
+                "Cumulative gain (Δ from start)"
+              )}
             </div>
             <div
               className={`mt-1.5 text-2xl font-bold flex items-center gap-1.5 ${
@@ -1151,27 +1414,47 @@ export function EvolutionStatsSection() {
                 )}
               <span>
                 {gymAnalysis.cumulativeDelta !== null
-                  ? formatSignedDelta(gymAnalysis.cumulativeDelta, "kg", 1)
+                  ? formatSignedDelta(
+                      gymAnalysis.cumulativeDelta,
+                      "kg",
+                      1,
+                      locale
+                    )
                   : "—"}
               </span>
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
-              Evolución de Epley 1RM en ventana activa
+              {tr(
+                locale,
+                "Evolución de Epley 1RM en ventana activa",
+                "Epley 1RM evolution in active window"
+              )}
             </div>
           </div>
 
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Volumen total en periodo
+              {tr(
+                locale,
+                "Volumen total en periodo",
+                "Total volume in window"
+              )}
             </div>
             <div className="mt-1.5 text-2xl font-bold text-[var(--text-primary)]">
-              {`${ gymAnalysis.totalVolume.toLocaleString("es-ES", {
-                maximumFractionDigits: 0,
-              })} kg`}
+              {`${gymAnalysis.totalVolume.toLocaleString(
+                locale === "en" ? "en-US" : "es-AR",
+                {
+                  maximumFractionDigits: 0,
+                }
+              )} kg`}
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
               {gymAnalysis.setsCount}{" "}
-              {gymAnalysis.setsCount === 1
+              {locale === "en"
+                ? gymAnalysis.setsCount === 1
+                  ? "set logged"
+                  : "sets logged"
+                : gymAnalysis.setsCount === 1
                 ? "serie registrada"
                 : "series registradas"}
             </div>
@@ -1183,7 +1466,7 @@ export function EvolutionStatsSection() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Último registro
+              {tr(locale, "Último registro", "Latest check-in")}
             </div>
             <div className="mt-1.5 text-2xl font-bold text-[var(--text-primary)]">
               {bodyAnalysis.latestInSeries
@@ -1194,16 +1477,24 @@ export function EvolutionStatsSection() {
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
               {bodyAnalysis.latestInSeries
-                ? `Control del ${formatHumanDate(
-                    bodyAnalysis.latestInSeries.date
-                  )}`
-                : "Sin lecturas en este rango"}
+                ? tr(
+                    locale,
+                    `Control del ${formatLocalizedDate(
+                      bodyAnalysis.latestInSeries.date,
+                      locale
+                    )}`,
+                    `Logged ${formatLocalizedDate(
+                      bodyAnalysis.latestInSeries.date,
+                      locale
+                    )}`
+                  )
+                : tr(locale, "Sin lecturas en este rango", "No readings in range")}
             </div>
           </div>
 
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Cambio en periodo (Δ)
+              {tr(locale, "Cambio en periodo (Δ)", "Window change (Δ)")}
             </div>
             <div
               className={`mt-1.5 text-2xl font-bold flex items-center gap-1.5 ${
@@ -1228,19 +1519,28 @@ export function EvolutionStatsSection() {
                   ? formatSignedDelta(
                       bodyAnalysis.latestInSeries.deltaFromFirst,
                       activeBodyMeta.unit,
-                      activeBodyMeta.decimals
+                      activeBodyMeta.decimals,
+                      locale
                     )
                   : "—"}
               </span>
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
-              Comparado con el primer registro del periodo
+              {tr(
+                locale,
+                "Comparado con el primer registro del periodo",
+                "Compared to first check-in in window"
+              )}
             </div>
           </div>
 
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Relación Cintura-Altura actual
+              {tr(
+                locale,
+                "Relación Cintura-Altura actual",
+                "Current Waist-to-Height Ratio"
+              )}
             </div>
             <div className="mt-1.5 flex items-baseline gap-2">
               <span className="text-2xl font-bold text-[var(--text-primary)]">
@@ -1257,13 +1557,17 @@ export function EvolutionStatsSection() {
                   }`}
                 >
                   {bodyAnalysis.latestOverall.waistToHeightRatio < 0.5
-                    ? "< 0.50 óptimo"
-                    : "Meta < 0.50"}
+                    ? tr(locale, "< 0.50 óptimo", "< 0.50 optimal")
+                    : tr(locale, "Meta < 0.50", "Target < 0.50")}
                 </span>
               )}
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
-              100% privado · Solo visible para ti
+              {tr(
+                locale,
+                "100% privado · Solo visible para ti",
+                "100% private · Visible only to you"
+              )}
             </div>
           </div>
         </div>
@@ -1273,19 +1577,27 @@ export function EvolutionStatsSection() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Inercia actual
+              {tr(locale, "Inercia actual", "Current Momentum")}
             </div>
             <div className="mt-1.5 text-2xl font-bold text-[var(--accent-sage)]">
               {state.momentum}%
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
-              Impulso SDT sin caídas punitivas a cero
+              {tr(
+                locale,
+                "Impulso SDT sin caídas punitivas a cero",
+                "SDT momentum without punitive zero-resets"
+              )}
             </div>
           </div>
 
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Medallas en periodo (B / P / O)
+              {tr(
+                locale,
+                "Medallas en periodo (B / P / O)",
+                "Medals in window (B / S / G)"
+              )}
             </div>
             <div className="mt-1.5 flex items-baseline gap-2 text-2xl font-bold">
               <span style={{ color: "var(--medal-bronze)" }}>
@@ -1301,21 +1613,33 @@ export function EvolutionStatsSection() {
               </span>
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
-              Bronce · Plata · Oro acumulados
+              {tr(
+                locale,
+                "Bronce · Plata · Oro acumulados",
+                "Bronze · Silver · Gold earned"
+              )}
             </div>
           </div>
 
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Días activos registrados
+              {tr(locale, "Días activos registrados", "Active days logged")}
             </div>
             <div className="mt-1.5 text-2xl font-bold text-[var(--text-primary)]">
               {habitsAnalysis.activeDaysCount}
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
               {habitsAnalysis.minutesTotal > 0
-                ? `${habitsAnalysis.minutesTotal} min enfocados en total`
-                : "Días con al menos 1 medalla lograda"}
+                ? tr(
+                    locale,
+                    `${habitsAnalysis.minutesTotal} min enfocados en total`,
+                    `${habitsAnalysis.minutesTotal} focused min total`
+                  )
+                : tr(
+                    locale,
+                    "Días con al menos 1 medalla lograda",
+                    "Days with at least 1 medal earned"
+                  )}
             </div>
           </div>
         </div>
@@ -1325,7 +1649,7 @@ export function EvolutionStatsSection() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 tabular-nums">
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Último registro
+              {tr(locale, "Último registro", "Latest entry")}
             </div>
             <div className="mt-1.5 text-2xl font-bold text-[var(--text-primary)]">
               {nutritionAnalysis.latestPoint
@@ -1334,16 +1658,21 @@ export function EvolutionStatsSection() {
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
               {nutritionAnalysis.latestPoint
-                ? `${formatHumanDate(
-                    nutritionAnalysis.latestPoint.date
-                  )} · Meta ref. ${nutritionAnalysis.targetRefFormatted}`
-                : `Meta diaria ref.: ${nutritionAnalysis.targetRefFormatted}`}
+                ? `${formatLocalizedDate(
+                    nutritionAnalysis.latestPoint.date,
+                    locale
+                  )} · ${tr(locale, "Meta ref.", "Ref. target")} ${
+                    nutritionAnalysis.targetRefFormatted
+                  }`
+                : `${tr(locale, "Meta diaria ref.:", "Daily ref. target:")} ${
+                    nutritionAnalysis.targetRefFormatted
+                  }`}
             </div>
           </div>
 
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Promedio en periodo
+              {tr(locale, "Promedio en periodo", "Window average")}
             </div>
             <div className="mt-1.5 text-2xl font-bold text-[var(--text-primary)]">
               {nutritionAnalysis.averageValue !== null
@@ -1355,18 +1684,23 @@ export function EvolutionStatsSection() {
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
               {nutritionAnalysis.latestPoint
-                ? `Δ vs inicio: ${formatSignedDelta(
+                ? `${tr(locale, "Δ vs inicio:", "Δ vs start:")} ${formatSignedDelta(
                     nutritionAnalysis.latestPoint.deltaFromFirst,
                     activeNutritionMeta.unit,
-                    activeNutritionMeta.decimals
+                    activeNutritionMeta.decimals,
+                    locale
                   )}`
-                : "Sin lecturas en este rango"}
+                : tr(locale, "Sin lecturas en este rango", "No entries in range")}
             </div>
           </div>
 
           <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4">
             <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Medallas nutricionales / Días
+              {tr(
+                locale,
+                "Medallas nutricionales / Días",
+                "Nutrition medals / Days"
+              )}
             </div>
             <div className="mt-1.5 flex items-baseline gap-2 text-2xl font-bold">
               <span style={{ color: "var(--medal-bronze)" }}>
@@ -1383,13 +1717,21 @@ export function EvolutionStatsSection() {
             </div>
             <div className="mt-1 text-xs text-[var(--text-secondary)]">
               {nutritionAnalysis.activeDaysCount}{" "}
-              {nutritionAnalysis.activeDaysCount === 1
+              {locale === "en"
+                ? nutritionAnalysis.activeDaysCount === 1
+                  ? "day logged"
+                  : "days logged"
+                : nutritionAnalysis.activeDaysCount === 1
                 ? "día registrado"
                 : "días registrados"}
               {selectedNutritionMetric === "water" &&
               nutritionAnalysis.waterGoalDaysCount > 0
-                ? ` · ${nutritionAnalysis.waterGoalDaysCount} en meta de agua`
-                : " · Bronce / Plata / Oro"}
+                ? tr(
+                    locale,
+                    ` · ${nutritionAnalysis.waterGoalDaysCount} en meta de agua`,
+                    ` · ${nutritionAnalysis.waterGoalDaysCount} hit water goal`
+                  )
+                : tr(locale, " · Bronce / Plata / Oro", " · Bronze / Silver / Gold")}
             </div>
           </div>
         </div>
@@ -1400,7 +1742,7 @@ export function EvolutionStatsSection() {
         <div className="flex flex-wrap items-start justify-between gap-2.5">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-              Tendencia Longitudinal
+              {tr(locale, "Tendencia Longitudinal", "Longitudinal Trend")}
             </span>
             <h3 className="text-base font-bold text-[var(--text-primary)]">
               {tableConfig.chartTitle}
@@ -1413,7 +1755,8 @@ export function EvolutionStatsSection() {
               className="inline-flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs tabular-nums"
             >
               <span className="font-semibold text-[var(--text-secondary)]">
-                {formatHumanDate(inspectedPoint.date)} ({inspectedPoint.date})
+                {formatLocalizedDate(inspectedPoint.date, locale)} (
+                {inspectedPoint.date})
               </span>
               <span className="font-bold text-[var(--text-primary)]">
                 {inspectedPoint.formattedValue}
@@ -1438,16 +1781,36 @@ export function EvolutionStatsSection() {
               aria-hidden="true"
             />
             <p className="text-sm font-semibold text-[var(--text-primary)]">
-              Aún no hay registros en esta ventana de tiempo
+              {tr(
+                locale,
+                "Aún no hay registros en esta ventana de tiempo",
+                "No records in this time window yet"
+              )}
             </p>
             <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto leading-relaxed">
               {activeArea === "gym"
-                ? "Registra una serie rápida en Fuerza / Gym o amplía el rango a «Todo» para visualizar tu progresión de cargas."
+                ? tr(
+                    locale,
+                    "Registra una serie rápida en Fuerza / Gym o amplía el rango a «Todo» para visualizar tu progresión de cargas.",
+                    "Log a quick set in Strength / Gym or widen the range to 'All' to visualize your overload trend."
+                  )
                 : activeArea === "body"
-                ? "Guarda un control tranquilo en Cuerpo / Medidas o selecciona otra métrica para trazar tu curva."
+                ? tr(
+                    locale,
+                    "Guarda un control tranquilo en Cuerpo / Medidas o selecciona otra métrica para trazar tu curva.",
+                    "Save a calm check-in in Body / Tape or pick another metric to plot your curve."
+                  )
                 : activeArea === "nutrition"
-                ? "Registra una comida rápida, un combo de 1 toque o tu hidratación en la pestaña Nutrición para trazar tu curva."
-                : "Completa un hábito hoy (incluso en nivel Bronce de 2 min) para iniciar tu historial de consistencia."}
+                ? tr(
+                    locale,
+                    "Registra una comida rápida, un combo de 1 toque o tu hidratación en la pestaña Nutrición para trazar tu curva.",
+                    "Log a meal, a 1-tap combo, or your hydration in the Nutrition tab to plot your curve."
+                  )
+                : tr(
+                    locale,
+                    "Completa un hábito hoy (incluso en nivel Bronce de 2 min) para iniciar tu historial de consistencia.",
+                    "Complete a habit today (even a 2-min Bronze) to kick off your consistency history."
+                  )}
             </p>
             {activeArea === "gym" && (
               <button
@@ -1455,7 +1818,7 @@ export function EvolutionStatsSection() {
                 onClick={() => setRequestedProgressTab("gym")}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-action)] px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
               >
-                Ir a Fuerza / Gym
+                {tr(locale, "Ir a Fuerza / Gym", "Go to Strength / Gym")}
               </button>
             )}
             {activeArea === "body" && (
@@ -1464,7 +1827,7 @@ export function EvolutionStatsSection() {
                 onClick={() => setRequestedProgressTab("body")}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-action)] px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
               >
-                Ir a Cuerpo / Medidas
+                {tr(locale, "Ir a Cuerpo / Medidas", "Go to Body / Tape")}
               </button>
             )}
           </div>
@@ -1473,7 +1836,7 @@ export function EvolutionStatsSection() {
             <svg
               viewBox="0 0 640 200"
               role="img"
-              aria-label={`${tableConfig.chartTitle}: 1 punto registrado (${activePoints[0].formattedValue} el ${activePoints[0].date})`}
+              aria-label={`${tableConfig.chartTitle}: ${activePoints[0].formattedValue} (${activePoints[0].date})`}
               className="w-full h-auto rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)]"
             >
               <line
@@ -1519,11 +1882,16 @@ export function EvolutionStatsSection() {
                 fontSize="11"
                 className="tabular-nums"
               >
-                {formatHumanDate(activePoints[0].date)} ({activePoints[0].date})
+                {formatLocalizedDate(activePoints[0].date, locale)} (
+                {activePoints[0].date})
               </text>
             </svg>
             <p className="text-xs text-[var(--text-secondary)] text-center">
-              Punto base registrado · Con el próximo control se dibujará automáticamente tu pendiente de evolución.
+              {tr(
+                locale,
+                "Punto base registrado · Con el próximo control se dibujará automáticamente tu pendiente de evolución.",
+                "Baseline point logged · Your next check-in will automatically draw your trend line."
+              )}
             </p>
           </div>
         ) : (
@@ -1532,7 +1900,7 @@ export function EvolutionStatsSection() {
               <svg
                 viewBox="0 0 640 200"
                 role="group"
-                aria-label={`${tableConfig.chartTitle} con ${activePoints.length} registros. Toca o enfoca cualquier punto para inspeccionar su valor exacto.`}
+                aria-label={`${tableConfig.chartTitle} (${activePoints.length})`}
                 className="w-full h-auto rounded-2xl bg-[var(--bg-canvas)] border border-[var(--border-subtle)] select-none"
               >
                 <defs>
@@ -1550,7 +1918,6 @@ export function EvolutionStatsSection() {
                   </linearGradient>
                 </defs>
 
-                {/* Horizontal reference grid lines */}
                 {chartGeometry.gridTicks.map((tick, idx) => (
                   <g key={idx}>
                     <line
@@ -1582,7 +1949,6 @@ export function EvolutionStatsSection() {
                   </g>
                 ))}
 
-                {/* Active inspected vertical guide */}
                 {safeInspectedIndex >= 0 &&
                   chartGeometry.coords[safeInspectedIndex] && (
                     <line
@@ -1596,7 +1962,6 @@ export function EvolutionStatsSection() {
                     />
                   )}
 
-                {/* Soft area fill + Smooth trend curve */}
                 <path
                   d={chartGeometry.areaPath}
                   fill={`url(#${chartGradId})`}
@@ -1610,7 +1975,6 @@ export function EvolutionStatsSection() {
                   strokeLinejoin="round"
                 />
 
-                {/* First & Last X-axis Date Anchors */}
                 <text
                   x={chartGeometry.coords[0].x}
                   y={190}
@@ -1619,7 +1983,7 @@ export function EvolutionStatsSection() {
                   fontSize="10.5"
                   className="tabular-nums"
                 >
-                  {formatHumanDate(chartGeometry.coords[0].pt.date)}
+                  {formatLocalizedDate(chartGeometry.coords[0].pt.date, locale)}
                 </text>
                 <text
                   x={chartGeometry.coords[chartGeometry.coords.length - 1].x}
@@ -1629,13 +1993,13 @@ export function EvolutionStatsSection() {
                   fontSize="10.5"
                   className="tabular-nums"
                 >
-                  {formatHumanDate(
+                  {formatLocalizedDate(
                     chartGeometry.coords[chartGeometry.coords.length - 1].pt
-                      .date
+                      .date,
+                    locale
                   )}
                 </text>
 
-                {/* Interactive Chronological Points */}
                 {chartGeometry.coords.map(({ x, y, pt, idx }) => {
                   const isActive = idx === safeInspectedIndex;
                   return (
@@ -1643,9 +2007,9 @@ export function EvolutionStatsSection() {
                       key={pt.id}
                       role="button"
                       tabIndex={0}
-                      aria-label={`${formatHumanDate(pt.date)} (${pt.date}): ${
-                        pt.formattedValue
-                      }, variación ${pt.formattedDeltaPrev}`}
+                      aria-label={`${formatLocalizedDate(pt.date, locale)} (${
+                        pt.date
+                      }): ${pt.formattedValue}, Δ ${pt.formattedDeltaPrev}`}
                       onMouseEnter={() => setInspectedIdx(idx)}
                       onFocus={() => setInspectedIdx(idx)}
                       onClick={() => setInspectedIdx(idx)}
@@ -1653,10 +2017,7 @@ export function EvolutionStatsSection() {
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
                           setInspectedIdx(idx);
-                        } else if (
-                          e.key === "ArrowLeft" &&
-                          idx > 0
-                        ) {
+                        } else if (e.key === "ArrowLeft" && idx > 0) {
                           e.preventDefault();
                           setInspectedIdx(idx - 1);
                         } else if (
@@ -1694,7 +2055,11 @@ export function EvolutionStatsSection() {
                 })}
               </svg>
               <p className="text-[11px] text-[var(--text-tertiary)]">
-                Toca o pasa el cursor sobre cualquier punto para inspeccionar su fecha exacta y variación Δ.
+                {tr(
+                  locale,
+                  "Toca o pasa el cursor sobre cualquier punto para inspeccionar su fecha exacta y variación Δ.",
+                  "Tap or hover any point to inspect its exact date and Δ change."
+                )}
               </p>
             </div>
           )
@@ -1708,14 +2073,21 @@ export function EvolutionStatsSection() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-[var(--text-primary)]">
-              Tabla detallada de evolución
+              {tr(
+                locale,
+                "Tabla detallada de evolución",
+                "Detailed evolution table"
+              )}
             </h3>
             <p className="text-xs text-[var(--text-secondary)] tabular-nums">
               {newestFirstRows.length}{" "}
-              {newestFirstRows.length === 1
-                ? "registro mostrado"
-                : "registros mostrados"}{" "}
-              (más recientes primero)
+              {locale === "en"
+                ? newestFirstRows.length === 1
+                  ? "entry shown (newest first)"
+                  : "entries shown (newest first)"
+                : newestFirstRows.length === 1
+                ? "registro mostrado (más recientes primero)"
+                : "registros mostrados (más recientes primero)"}
             </p>
           </div>
 
@@ -1726,7 +2098,7 @@ export function EvolutionStatsSection() {
             className="min-h-10 inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent-action)] hover:text-[var(--accent-action)] disabled:opacity-45 disabled:pointer-events-none transition-colors cursor-pointer"
           >
             <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Exportar CSV</span>
+            <span>{tr(locale, "Exportar CSV", "Export CSV")}</span>
           </button>
         </div>
 
@@ -1760,11 +2132,15 @@ export function EvolutionStatsSection() {
             <tbody>
               {newestFirstRows.length === 0 ? (
                 <tr>
-                  <th scope="row">Sin datos</th>
+                  <th scope="row">{tr(locale, "Sin datos", "No data")}</th>
                   <td>—</td>
                   <td>—</td>
                   <td className="text-[var(--text-secondary)]">
-                    No hay registros dentro del periodo seleccionado.
+                    {tr(
+                      locale,
+                      "No hay registros dentro del periodo seleccionado.",
+                      "No records found within the selected time window."
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -1772,7 +2148,7 @@ export function EvolutionStatsSection() {
                   <tr key={row.id}>
                     <th scope="row">
                       <span className="font-semibold text-[var(--text-primary)]">
-                        {formatHumanDate(row.date)}
+                        {formatLocalizedDate(row.date, locale)}
                       </span>{" "}
                       <span className="text-xs font-normal text-[var(--text-tertiary)]">
                         ({row.date})
