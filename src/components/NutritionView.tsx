@@ -129,7 +129,9 @@ const MEDAL_RANK: Record<MedalTier, number> = {
 };
 
 const SOURCE_LABELS: Record<NutritionFoodSource, string> = {
+  argenfoods_base: "ARGENFOODS / SARA",
   usda_base: "USDA Base Español",
+  open_food_facts_ar: "Open Food Facts AR",
   open_food_facts: "Open Food Facts",
   usda_api: "USDA FoodData",
   custom: "Personalizado",
