@@ -8,6 +8,12 @@ dist/
 next-env.d.ts
 *.tsbuildinfo
 
+# Cloudflare Workers & OpenNext build artifacts
+.open-next/
+.wrangler/
+.dev.vars
+cloudflare-env.d.ts
+
 # Environment & Logs
 .env
 .env*.local
