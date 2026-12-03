@@ -1,0 +1,7 @@
+# Variables locales de ejecución para Wrangler / Cloudflare Workers (`npm run preview`).
+# Copia a `.dev.vars` (ignorado en Git) si pruebas el Worker localmente.
+# En producción en Cloudflare Dashboard (Workers & Pages -> Settings -> Variables and Secrets / Build -> Variables),
+# configura las variables NEXT_PUBLIC_* tanto en Build Variables como en Runtime Variables si usas Workers Builds:
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+USDA_API_KEY=
