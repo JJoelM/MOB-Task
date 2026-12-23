@@ -307,6 +307,24 @@ export interface MissionPassedStamp {
   attribute?: AttributeKey;
 }
 
+export interface DailyStreakStatus {
+  currentStreakDays: number;
+  previousStreakDays: number;
+  yesterdayActive: boolean;
+  todayActive: boolean;
+  preservedToday: boolean;
+  atRiskToday: boolean;
+}
+
+export interface StreakImpactEvent {
+  id: string;
+  previousDays: number;
+  newDays: number;
+  triggerAction: string;
+  dateKey: string;
+  preservedFromYesterday: boolean;
+}
+
 export interface DuoOperationStage {
   id: string;
   owner: "me" | "partner";
@@ -336,6 +354,7 @@ export interface MobState {
   mobHundredMoments: MobHundredMoment[];
   duoOperation: DuoOperationState;
   closedDayDates: string[]; // YYYY-MM-DD
+  streakCelebratedDates?: string[]; // YYYY-MM-DD dates where Streak Impact Frame already fired
   respectSentTodayKeys: string[]; // e.g. `${todayKey}:duo` or `${todayKey}:crew-1`
   attributeXp: Record<AttributeKey, number>;
   habits: Habit[];

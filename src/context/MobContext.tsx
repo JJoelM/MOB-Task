@@ -15,6 +15,7 @@ import {
   AppLocale,
   AttributeKey,
   BodyMeasurementSnapshot,
+  DailyStreakStatus,
   DuoOperationState,
   FlashEvent,
   GymExercise,
@@ -31,6 +32,7 @@ import {
   NutritionLogEntry,
   NutritionQuickCombo,
   ProgressSubTab,
+  StreakImpactEvent,
   TaskItem,
   TimeOfDay,
   ToastNotice,
@@ -60,6 +62,8 @@ import {
 } from "@/lib/nutrition-domain";
 import {
   advanceMobCharge,
+  calculateDailyStreakStatus,
+  collectActiveDateKeys,
   createDuoOperationFromTemplate,
   isMobShieldActive,
   MOB_CHARGE_DELTAS,
@@ -73,6 +77,7 @@ import {
   pullCloudStateSnapshot,
   pushCloudStateSnapshot,
   sendSupabaseMagicLink,
+  signInWithSupabaseGoogle,
 } from "@/lib/supabase-sync";
 import {
   getAchievementsCatalog,
@@ -540,6 +545,7 @@ function buildInitialState(): MobState {
     mobHundredMoments: buildSeedHundredMoments(),
     duoOperation: buildSeedDuoOperation(),
     closedDayDates: [],
+    streakCelebratedDates: [],
     respectSentTodayKeys: [],
     attributeXp: {
       energia: 135,
@@ -669,6 +675,7 @@ interface MobContextValue {
   cloudSyncStatus: CloudSyncStatus;
   cloudLastSyncedAt: string | null;
   sendCloudMagicLink: (email: string) => Promise<{ ok: boolean; message: string }>;
+  signInWithCloudGoogle: () => Promise<{ ok: boolean; message: string }>;
   signOutCloud: () => Promise<void>;
   syncCloudNow: () => Promise<void>;
   requestedProgressTab: ProgressSubTab;
@@ -677,6 +684,10 @@ interface MobContextValue {
   dismissMissionStamp: () => void;
   activeHundredMoment: MobHundredMoment | null;
   acknowledgeHundredMoment: () => void;
+  streakStatus: DailyStreakStatus;
+  activeStreakImpact: StreakImpactEvent | null;
+  dismissStreakImpact: () => void;
+  replayStreakImpact: () => void;
   shieldActive: boolean;
   completeOnboarding: (params: {
     userName: string;
@@ -766,6 +777,8 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
   const [missionStamp, setMissionStamp] = useState<MissionPassedStamp | null>(null);
   const [activeHundredMoment, setActiveHundredMoment] =
     useState<MobHundredMoment | null>(null);
+  const [activeStreakImpact, setActiveStreakImpact] =
+    useState<StreakImpactEvent | null>(null);
   const [cloudUserId, setCloudUserId] = useState<string | null>(null);
   const [cloudUserEmail, setCloudUserEmail] = useState<string | null>(null);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>(
@@ -776,6 +789,7 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
   const stampTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastHundredSoundTsRef = useRef<number>(0);
   const cloudPushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastPushedSnapshotSigRef = useRef<string | null>(null);
   const applyingRemoteSnapshotRef = useRef<boolean>(false);
 
   const pushToast = useCallback(
@@ -815,6 +829,11 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
   const acknowledgeHundredMoment = useCallback(() => {
     soundEngine.playTap();
     setActiveHundredMoment(null);
+  }, []);
+
+  const dismissStreakImpact = useCallback(() => {
+    soundEngine.playTap();
+    setActiveStreakImpact(null);
   }, []);
 
   useEffect(() => {
@@ -870,6 +889,9 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
           closedDayDates: Array.isArray(parsed.closedDayDates)
             ? parsed.closedDayDates
             : prev.closedDayDates,
+          streakCelebratedDates: Array.isArray(parsed.streakCelebratedDates)
+            ? parsed.streakCelebratedDates
+            : prev.streakCelebratedDates,
           respectSentTodayKeys: Array.isArray(parsed.respectSentTodayKeys)
             ? parsed.respectSentTodayKeys
             : prev.respectSentTodayKeys,
@@ -1005,9 +1027,12 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
     };
   }, [hydrated]);
 
-  // Debounced automatic Cloud Snapshot push when authenticated
+  // Debounced automatic Cloud Snapshot push when authenticated (3s debounce + dedupe for Supabase Free egress)
   useEffect(() => {
     if (!hydrated || !supabase || !cloudUserId) return;
+    const nextSig = JSON.stringify(state);
+    if (nextSig === lastPushedSnapshotSigRef.current) return;
+
     if (cloudPushTimerRef.current) {
       clearTimeout(cloudPushTimerRef.current);
     }
@@ -1016,12 +1041,13 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
       setCloudSyncStatus("syncing");
       const res = await pushCloudStateSnapshot(cloudUserId, state, updatedIso);
       if (res.ok) {
+        lastPushedSnapshotSigRef.current = nextSig;
         setCloudLastSyncedAt(updatedIso);
         setCloudSyncStatus("synced");
       } else {
         setCloudSyncStatus("error");
       }
-    }, 1200);
+    }, 3000);
 
     return () => {
       if (cloudPushTimerRef.current) {
@@ -1044,6 +1070,12 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
     },
     [state.locale]
   );
+
+  const signInWithCloudGoogle = useCallback(async () => {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : undefined;
+    return signInWithSupabaseGoogle(state.locale, origin);
+  }, [state.locale]);
 
   const signOutCloud = useCallback(async () => {
     if (!supabase) return;
@@ -1340,6 +1372,31 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      // Check if this action just preserved yesterday's streak today (fires Impact Frames once per day)
+      const celebratedDates = draft.streakCelebratedDates ?? [];
+      let nextCelebratedDates = celebratedDates;
+      if (!celebratedDates.includes(todayKey)) {
+        const afterStreak = calculateDailyStreakStatus({
+          activeDates: collectActiveDateKeys(draft),
+          todayKey,
+        });
+        if (afterStreak.preservedToday) {
+          nextCelebratedDates = [...celebratedDates.slice(-29), todayKey];
+          const impactEvent: StreakImpactEvent = {
+            id: `streak-impact-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            previousDays: afterStreak.previousStreakDays,
+            newDays: afterStreak.currentStreakDays,
+            triggerAction: params.triggerAction,
+            dateKey: todayKey,
+            preservedFromYesterday: true,
+          };
+          setTimeout(() => {
+            soundEngine.playStreakImpact();
+            setActiveStreakImpact(impactEvent);
+          }, 80);
+        }
+      }
+
       if (params.stampCandidate) {
         const candidate = params.stampCandidate;
         const nextCharge = chargeRes.nextCharge;
@@ -1361,6 +1418,7 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
           ...draft,
           mobCharge: chargeRes.nextCharge,
           mobCycleSources: chargeRes.nextSources,
+          streakCelebratedDates: nextCelebratedDates,
         },
       };
     },
@@ -2905,6 +2963,40 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
     [state.mobShieldUntil]
   );
 
+  const streakStatus = useMemo(
+    () =>
+      calculateDailyStreakStatus({
+        activeDates: collectActiveDateKeys(state),
+        todayKey,
+      }),
+    [
+      state.habitLogs,
+      state.tasks,
+      state.gymSets,
+      state.nutritionLogs,
+      state.closedDayDates,
+      todayKey,
+    ]
+  );
+
+  const replayStreakImpact = useCallback(() => {
+    const newDays = Math.max(2, streakStatus.currentStreakDays || 2);
+    const previousDays = Math.max(1, newDays - 1);
+    soundEngine.playStreakImpact();
+    setActiveStreakImpact({
+      id: `streak-replay-${Date.now()}`,
+      previousDays,
+      newDays,
+      triggerAction: tr(
+        state.locale,
+        "Racha diaria activa",
+        "Active daily streak"
+      ),
+      dateKey: todayKey,
+      preservedFromYesterday: true,
+    });
+  }, [streakStatus.currentStreakDays, state.locale, todayKey]);
+
   const todayFlashEvent = useMemo(() => {
     if (
       state.dismissedFlashDate === todayKey ||
@@ -2939,6 +3031,7 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
       cloudSyncStatus,
       cloudLastSyncedAt,
       sendCloudMagicLink,
+      signInWithCloudGoogle,
       signOutCloud,
       syncCloudNow,
       requestedProgressTab,
@@ -2947,6 +3040,10 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
       dismissMissionStamp,
       activeHundredMoment,
       acknowledgeHundredMoment,
+      streakStatus,
+      activeStreakImpact,
+      dismissStreakImpact,
+      replayStreakImpact,
       shieldActive,
       completeOnboarding,
       logHabitTier,
@@ -3002,6 +3099,7 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
       cloudSyncStatus,
       cloudLastSyncedAt,
       sendCloudMagicLink,
+      signInWithCloudGoogle,
       signOutCloud,
       syncCloudNow,
       requestedProgressTab,
@@ -3009,6 +3107,10 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
       dismissMissionStamp,
       activeHundredMoment,
       acknowledgeHundredMoment,
+      streakStatus,
+      activeStreakImpact,
+      dismissStreakImpact,
+      replayStreakImpact,
       shieldActive,
       completeOnboarding,
       logHabitTier,

@@ -37,6 +37,7 @@ export function SettingsDialog({
     cloudSyncStatus,
     cloudLastSyncedAt,
     sendCloudMagicLink,
+    signInWithCloudGoogle,
     signOutCloud,
     syncCloudNow,
   } = useMob();
@@ -45,6 +46,7 @@ export function SettingsDialog({
   const [systemIsDark, setSystemIsDark] = useState(false);
   const [emailInput, setEmailInput] = useState("");
   const [sendingLink, setSendingLink] = useState(false);
+  const [signingInGoogle, setSigningInGoogle] = useState(false);
   const [magicLinkFeedback, setMagicLinkFeedback] = useState<{
     ok: boolean;
     message: string;
@@ -117,6 +119,17 @@ export function SettingsDialog({
       setMagicLinkFeedback(result);
     } finally {
       setSendingLink(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    if (signingInGoogle) return;
+    setSigningInGoogle(true);
+    try {
+      const result = await signInWithCloudGoogle();
+      setMagicLinkFeedback(result);
+    } finally {
+      setSigningInGoogle(false);
     }
   };
 
@@ -359,8 +372,8 @@ export function SettingsDialog({
                 <span className="text-sm font-semibold text-[var(--text-primary)]">
                   {tr(
                     locale,
-                    "Conectar cuenta con Magic Link",
-                    "Sign in with Magic Link"
+                    "Conectar cuenta en la nube",
+                    "Connect cloud account"
                   )}
                 </span>
               </div>
@@ -368,10 +381,35 @@ export function SettingsDialog({
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                 {tr(
                   locale,
-                  "Recibí un enlace sin contraseña en tu correo para respaldar y sincronizar tu progreso entre teléfono y PC.",
-                  "Get a passwordless email link to back up and sync your progress across phone and desktop."
+                  "Respalda y sincroniza tu progreso entre teléfono y PC. Recomendamos Google (sin límite de correos por hora).",
+                  "Back up and sync your progress across phone and desktop. Google is recommended (no hourly email limit)."
                 )}
               </p>
+
+              <button
+                type="button"
+                disabled={signingInGoogle}
+                onClick={() => void handleGoogleSignIn()}
+                className="w-full min-h-11 inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-card)] hover:border-[var(--accent-action)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] cursor-pointer transition-colors disabled:opacity-60"
+              >
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[var(--accent-action-soft)] text-[10px] font-bold text-[var(--accent-action)]"
+                >
+                  G
+                </span>
+                <span>
+                  {signingInGoogle
+                    ? tr(locale, "Conectando con Google...", "Connecting to Google...")
+                    : tr(locale, "Continuar con Google", "Continue with Google")}
+                </span>
+              </button>
+
+              <div className="flex items-center gap-2 text-[11px] text-[var(--text-tertiary)]">
+                <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+                <span>{tr(locale, "o con enlace por correo", "or via email link")}</span>
+                <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+              </div>
 
               <form onSubmit={handleMagicLinkSubmit} className="space-y-2.5">
                 <div>

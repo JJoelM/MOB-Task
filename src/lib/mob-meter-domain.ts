@@ -1,7 +1,9 @@
 import {
+  DailyStreakStatus,
   DuoOperationState,
   MobEmotionId,
   MobHundredMoment,
+  MobState,
 } from "@/types/mob";
 
 export const MOB_CHARGE_DELTAS = {
@@ -321,5 +323,103 @@ export function advanceMobCharge(params: {
     nextCharge: rawTotal,
     nextSources: updatedSources,
     reachedHundred: false,
+  };
+}
+
+const DATE_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+export function shiftDateKey(dateKey: string, deltaDays: number): string {
+  const match = DATE_KEY_RE.exec(dateKey);
+  if (!match) return dateKey;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const utc = new Date(Date.UTC(year, month, day + deltaDays));
+  const y = utc.getUTCFullYear();
+  const m = String(utc.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(utc.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+export function collectActiveDateKeys(
+  state: Pick<
+    MobState,
+    "habitLogs" | "tasks" | "gymSets" | "nutritionLogs" | "closedDayDates"
+  >
+): Set<string> {
+  const dates = new Set<string>();
+
+  for (const log of state.habitLogs ?? []) {
+    if (log.date && DATE_KEY_RE.test(log.date)) {
+      dates.add(log.date);
+    }
+  }
+
+  for (const task of state.tasks ?? []) {
+    if (!task.completed) continue;
+    const completedDay = task.completedAt?.slice(0, 10);
+    if (completedDay && DATE_KEY_RE.test(completedDay)) {
+      dates.add(completedDay);
+    } else if (task.scheduledDate && DATE_KEY_RE.test(task.scheduledDate)) {
+      dates.add(task.scheduledDate);
+    }
+  }
+
+  for (const set of state.gymSets ?? []) {
+    if (set.date && DATE_KEY_RE.test(set.date)) {
+      dates.add(set.date);
+    }
+  }
+
+  for (const entry of state.nutritionLogs ?? []) {
+    // Ignore initial demo placeholder for today so fresh users still trigger Streak Impact on their first real action
+    if (entry.id === "seed-nut-today-1") continue;
+    if (entry.date && DATE_KEY_RE.test(entry.date)) {
+      dates.add(entry.date);
+    }
+  }
+
+  for (const closed of state.closedDayDates ?? []) {
+    if (closed && DATE_KEY_RE.test(closed)) {
+      dates.add(closed);
+    }
+  }
+
+  return dates;
+}
+
+export function calculateDailyStreakStatus(params: {
+  activeDates: Iterable<string>;
+  todayKey: string;
+}): DailyStreakStatus {
+  const dateSet = new Set<string>();
+  for (const d of params.activeDates) {
+    if (DATE_KEY_RE.test(d)) {
+      dateSet.add(d);
+    }
+  }
+
+  const todayActive = dateSet.has(params.todayKey);
+  const yesterdayKey = shiftDateKey(params.todayKey, -1);
+  const yesterdayActive = dateSet.has(yesterdayKey);
+
+  let previousStreakDays = 0;
+  let cursor = yesterdayKey;
+  while (dateSet.has(cursor) && previousStreakDays < 3650) {
+    previousStreakDays += 1;
+    cursor = shiftDateKey(cursor, -1);
+  }
+
+  const currentStreakDays = todayActive
+    ? previousStreakDays + 1
+    : previousStreakDays;
+
+  return {
+    currentStreakDays,
+    previousStreakDays,
+    yesterdayActive,
+    todayActive,
+    preservedToday: yesterdayActive && todayActive,
+    atRiskToday: yesterdayActive && !todayActive,
   };
 }

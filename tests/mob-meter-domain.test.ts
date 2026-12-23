@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   advanceMobCharge,
+  calculateDailyStreakStatus,
   createDuoOperationFromTemplate,
   DUO_OPERATION_TEMPLATES,
   isMobShieldActive,
   MOB_CHARGE_DELTAS,
   MOB_EMOTION_META,
   resolveDominantEmotion,
+  shiftDateKey,
 } from "@/lib/mob-meter-domain";
 import { MobEmotionId } from "@/types/mob";
 
@@ -232,5 +234,61 @@ describe("Co-op Duo Operation Templates (createDuoOperationFromTemplate)", () =>
     expect(fallbackOp.templateId).toBe("op-doble-turno");
     expect(fallbackOp.title).toBe("Operación Doble Turno");
     expect(fallbackOp.completedCount).toBe(0);
+  });
+});
+
+describe("Daily Streak Preservation Engine (calculateDailyStreakStatus)", () => {
+  it("shifts YYYY-MM-DD keys accurately across month and leap-year boundaries", () => {
+    expect(shiftDateKey("2026-03-01", -1)).toBe("2026-02-28");
+    expect(shiftDateKey("2024-03-01", -1)).toBe("2024-02-29");
+    expect(shiftDateKey("2026-01-01", -1)).toBe("2025-12-31");
+  });
+
+  it("marks streak as atRiskToday when yesterday was active and today has no actions yet", () => {
+    const status = calculateDailyStreakStatus({
+      activeDates: ["2026-11-24", "2026-11-25"],
+      todayKey: "2026-11-26",
+    });
+
+    expect(status).toEqual({
+      currentStreakDays: 2,
+      previousStreakDays: 2,
+      yesterdayActive: true,
+      todayActive: false,
+      preservedToday: false,
+      atRiskToday: true,
+    });
+  });
+
+  it("marks streak as preservedToday and increments count when today extends yesterday's streak", () => {
+    const status = calculateDailyStreakStatus({
+      activeDates: ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26"],
+      todayKey: "2026-11-26",
+    });
+
+    expect(status).toEqual({
+      currentStreakDays: 4,
+      previousStreakDays: 3,
+      yesterdayActive: true,
+      todayActive: true,
+      preservedToday: true,
+      atRiskToday: false,
+    });
+  });
+
+  it("starts a fresh 1-day streak without preservedToday when yesterday had no activity", () => {
+    const status = calculateDailyStreakStatus({
+      activeDates: ["2026-11-20", "2026-11-26"],
+      todayKey: "2026-11-26",
+    });
+
+    expect(status).toEqual({
+      currentStreakDays: 1,
+      previousStreakDays: 0,
+      yesterdayActive: false,
+      todayActive: true,
+      preservedToday: false,
+      atRiskToday: false,
+    });
   });
 });

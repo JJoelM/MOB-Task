@@ -596,4 +596,41 @@ describe("GET /api/nutrition/search Route Handler", () => {
         "External nutrition service temporarily unavailable; use instant base foods or add a custom item.",
     });
   });
+
+  it("blocks cross-site Fetch Metadata requests with 403 and sets Vary header", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await GET(
+      new Request("http://localhost:3000/api/nutrition/search?q=avena", {
+        headers: { "sec-fetch-site": "cross-site" },
+      })
+    );
+    expect(res.status).toBe(403);
+    expect(res.headers.get("vary")).toContain("Sec-Fetch-Site");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects queries longer than 80 characters with 400 and enforces per-IP rate limiting", async () => {
+    const longQ = "a".repeat(85);
+    const longRes = await GET(
+      new Request(`http://localhost:3000/api/nutrition/search?q=${longQ}`, {
+        headers: { "cf-connecting-ip": "203.0.113.9" },
+      })
+    );
+    expect(longRes.status).toBe(400);
+
+    // Exhaust 20-req/min bucket for a dedicated test IP
+    const rateIp = "198.51.100.77";
+    let lastStatus = 200;
+    for (let i = 0; i < 21; i++) {
+      const r = await GET(
+        new Request("http://localhost:3000/api/nutrition/search?q=a", {
+          headers: { "cf-connecting-ip": rateIp },
+        })
+      );
+      lastStatus = r.status;
+    }
+    expect(lastStatus).toBe(429);
+  });
 });

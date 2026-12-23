@@ -135,6 +135,53 @@ class TactileAudioEngine {
       });
     });
   }
+
+  /**
+   * Crisp 2-beat kinetic impact sound (~0.46s)
+   * Played when the user preserves a day-to-day streak (Impact Frames).
+   */
+  public playStreakImpact() {
+    if (!this.soundEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const now = ctx.currentTime;
+
+    // Beat 1: tight low tactile punch (Impact Frame 1)
+    const punchOsc = ctx.createOscillator();
+    const punchGain = ctx.createGain();
+    punchOsc.type = "triangle";
+    punchOsc.frequency.setValueAtTime(165, now);
+    punchOsc.frequency.exponentialRampToValueAtTime(52, now + 0.09);
+    punchGain.gain.setValueAtTime(0.001, now);
+    punchGain.gain.linearRampToValueAtTime(0.13, now + 0.01);
+    punchGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    punchOsc.connect(punchGain);
+    punchGain.connect(ctx.destination);
+    punchOsc.start(now);
+    punchOsc.stop(now + 0.12);
+
+    // Beat 2: resonant upward resolve chord (Streak Preserved settle)
+    const chordStart = now + 0.13;
+    const notes: Array<{ freq: number; peak: number; type: OscillatorType }> = [
+      { freq: 440, peak: 0.085, type: "sine" },
+      { freq: 659.25, peak: 0.07, type: "triangle" },
+      { freq: 880, peak: 0.055, type: "sine" },
+    ];
+    notes.forEach(({ freq, peak, type }) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, chordStart);
+      gain.gain.setValueAtTime(0.001, chordStart);
+      gain.gain.linearRampToValueAtTime(peak, chordStart + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.001, chordStart + 0.34);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(chordStart);
+      osc.stop(chordStart + 0.36);
+    });
+  }
 }
 
 export const soundEngine = new TactileAudioEngine();
