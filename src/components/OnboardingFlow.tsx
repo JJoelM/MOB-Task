@@ -11,6 +11,7 @@ import {
   tr,
 } from "@/lib/i18n";
 import { HabitIcon } from "@/components/ui/HabitIcon";
+import { MobLogoMark } from "@/components/ui/MobLogoMark";
 import { soundEngine } from "@/lib/sound";
 
 const DEFAULT_FIRST_MISSION_ES = "Avanzar 20 min en lo que vengo postergando";
@@ -87,9 +88,7 @@ export function OnboardingFlow() {
         {/* Brand Top Header + Instant Language Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] flex items-center justify-center font-bold tracking-tight shrink-0">
-              M
-            </div>
+            <MobLogoMark className="w-9 h-9" />
             <div className="min-w-0">
               <span
                 className="text-lg font-bold tracking-tight block leading-none"
