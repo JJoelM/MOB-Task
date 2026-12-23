@@ -9,14 +9,24 @@ npm install
 npm run dev
 ```
 
-Para ejecutar la suite automatizada de dominio y exportación (Vitest) y verificar el build de producción:
+Para ejecutar el chequeo de tipos, la suite automatizada (Vitest) y verificar el build de Cloudflare Workers:
 
 ```bash
+npx tsc --noEmit
 npm test
-npm run build
+npm run cf:build
 ```
 
 Abre `http://localhost:3000` en tu PC o desde tu teléfono en la misma red local (también puedes instalarla como PWA desde el navegador).
+
+## Despliegue en Producción (Cloudflare Workers + Supabase Free)
+
+1. **Supabase:** Ejecuta `supabase/schema.sql` en el SQL Editor de tu proyecto (habilita RLS en todas las tablas y límites de tamaño anti-abuso) y copia `Project URL` y `anon/publishable key`.
+2. **Cloudflare Workers (`@opennextjs/cloudflare`):** Conecta este repositorio en *Workers & Pages → Create → Workers → Connect to Git* con:
+   - **Build command:** `npm run cf:build`
+   - **Deploy command:** `npx wrangler deploy`
+   - **Build variables:** `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+3. **Auth:** Agrega tu URL de Cloudflare Workers (`https://mob-task.<subdominio>.workers.dev/**`) en *Supabase → Authentication → URL Configuration* y activa el proveedor **Google** para evitar límites de correos por hora.
 
 ## Características Principales
 

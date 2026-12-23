@@ -886,6 +886,39 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
                   ...parsed.duoOperation,
                 }
               : prev.duoOperation,
+          habits: Array.isArray(parsed.habits) ? parsed.habits : prev.habits,
+          habitLogs: Array.isArray(parsed.habitLogs)
+            ? parsed.habitLogs
+            : prev.habitLogs,
+          tasks: Array.isArray(parsed.tasks) ? parsed.tasks : prev.tasks,
+          completedFlashDates: Array.isArray(parsed.completedFlashDates)
+            ? parsed.completedFlashDates
+            : prev.completedFlashDates,
+          crewMembers: Array.isArray(parsed.crewMembers)
+            ? parsed.crewMembers
+            : prev.crewMembers,
+          unlockedAchievementIds:
+            parsed.unlockedAchievementIds &&
+            typeof parsed.unlockedAchievementIds === "object"
+              ? parsed.unlockedAchievementIds
+              : prev.unlockedAchievementIds,
+          attributeXp:
+            parsed.attributeXp && typeof parsed.attributeXp === "object"
+              ? {
+                  energia:
+                    Number(parsed.attributeXp.energia) ||
+                    prev.attributeXp.energia,
+                  fuerza:
+                    Number(parsed.attributeXp.fuerza) ||
+                    prev.attributeXp.fuerza,
+                  enfoque:
+                    Number(parsed.attributeXp.enfoque) ||
+                    prev.attributeXp.enfoque,
+                  disciplina:
+                    Number(parsed.attributeXp.disciplina) ||
+                    prev.attributeXp.disciplina,
+                }
+              : prev.attributeXp,
           closedDayDates: Array.isArray(parsed.closedDayDates)
             ? parsed.closedDayDates
             : prev.closedDayDates,
@@ -939,6 +972,29 @@ export function MobProvider({ children }: { children: React.ReactNode }) {
       // ignore corrupted storage
     }
     setHydrated(true);
+  }, []);
+
+  // Automatically roll over todayKey at midnight or when PWA resumes from background
+  useEffect(() => {
+    const syncDateKey = () => {
+      const next = getLocalDateKey(0);
+      setTodayKey((prev) => (prev === next ? prev : next));
+    };
+
+    const intervalId = setInterval(syncDateKey, 60_000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        syncDateKey();
+      }
+    };
+    window.addEventListener("focus", syncDateKey);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      clearInterval(intervalId);
+      window.removeEventListener("focus", syncDateKey);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   // Persist changes locally and sync <html lang>

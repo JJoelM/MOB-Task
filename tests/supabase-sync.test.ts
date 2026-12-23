@@ -115,4 +115,36 @@ describe("Supabase Cloud Sync helpers", () => {
     expect(merged[0].completed).toBe(true);
     expect(merged[1].completed).toBe(false);
   });
+
+  it("defends against corrupted or partial remote snapshots with null arrays or out-of-range numbers", () => {
+    const localState = createMinimalMobState({
+      onboarded: false,
+      mobCharge: 42,
+      momentum: 55,
+      habits: [],
+    });
+    const corruptedRemote = {
+      onboarded: true,
+      userName: "Joel",
+      mobCharge: Number.NaN,
+      momentum: 999,
+      habits: null,
+      tasks: undefined,
+      attributeXp: null,
+    } as unknown as Partial<MobState>;
+
+    const decision = pickPreferredSnapshot({
+      localState,
+      localUpdatedAtIso: "2026-12-01T10:00:00.000Z",
+      remotePayload: corruptedRemote,
+      remoteUpdatedAtIso: "2026-12-02T10:00:00.000Z",
+    });
+
+    expect(decision.chosen).toBe("remote");
+    expect(decision.mergedState.mobCharge).toBe(42);
+    expect(decision.mergedState.momentum).toBe(100);
+    expect(Array.isArray(decision.mergedState.habits)).toBe(true);
+    expect(Array.isArray(decision.mergedState.tasks)).toBe(true);
+    expect(decision.mergedState.attributeXp.energia).toBe(100);
+  });
 });
