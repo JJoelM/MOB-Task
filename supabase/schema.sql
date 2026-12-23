@@ -194,11 +194,42 @@ alter table public.duo_shared_rooms enable row level security;
 alter table public.habits enable row level security;
 alter table public.habit_logs enable row level security;
 alter table public.tasks enable row level security;
+alter table public.duo_links enable row level security;
+alter table public.crews enable row level security;
+alter table public.crew_members enable row level security;
 alter table public.body_metrics_phase2 enable row level security;
 alter table public.gym_exercises enable row level security;
 alter table public.gym_sets enable row level security;
 alter table public.nutrition_logs_phase2 enable row level security;
 alter table public.water_logs enable row level security;
+
+-- Anti-abuse payload size & format constraints (idempotent for Free Tier 500MB safety)
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint where conname = 'user_state_snapshots_payload_size_chk'
+  ) then
+    alter table public.user_state_snapshots
+      add constraint user_state_snapshots_payload_size_chk
+      check (octet_length(state_payload::text) <= 262144);
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint where conname = 'duo_shared_rooms_code_fmt_chk'
+  ) then
+    alter table public.duo_shared_rooms
+      add constraint duo_shared_rooms_code_fmt_chk
+      check (room_code ~ '^MOB-[A-Z0-9]{4,8}$');
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint where conname = 'duo_shared_rooms_payload_size_chk'
+  ) then
+    alter table public.duo_shared_rooms
+      add constraint duo_shared_rooms_payload_size_chk
+      check (octet_length(summary_payload::text) <= 8192);
+  end if;
+end $$;
 
 drop policy if exists "Users manage own profile" on public.profiles;
 create policy "Users manage own profile" on public.profiles for all using (auth.uid() = id) with check (auth.uid() = id);
@@ -207,7 +238,19 @@ drop policy if exists "Users manage own state snapshot" on public.user_state_sna
 create policy "Users manage own state snapshot" on public.user_state_snapshots for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 drop policy if exists "Authenticated users collaborate in duo rooms" on public.duo_shared_rooms;
-create policy "Authenticated users collaborate in duo rooms" on public.duo_shared_rooms for all to authenticated using (true) with check (true);
+drop policy if exists "Authenticated users read duo rooms" on public.duo_shared_rooms;
+drop policy if exists "Authenticated users write own duo room updates" on public.duo_shared_rooms;
+create policy "Authenticated users read duo rooms" on public.duo_shared_rooms
+  for select to authenticated
+  using (room_code ~ '^MOB-[A-Z0-9]{4,8}$');
+create policy "Authenticated users write own duo room updates" on public.duo_shared_rooms
+  for insert to authenticated
+  with check (auth.uid() = updated_by and room_code ~ '^MOB-[A-Z0-9]{4,8}$');
+drop policy if exists "Authenticated users update duo rooms" on public.duo_shared_rooms;
+create policy "Authenticated users update duo rooms" on public.duo_shared_rooms
+  for update to authenticated
+  using (room_code ~ '^MOB-[A-Z0-9]{4,8}$')
+  with check (auth.uid() = updated_by and room_code ~ '^MOB-[A-Z0-9]{4,8}$');
 
 drop policy if exists "Users manage own habits" on public.habits;
 create policy "Users manage own habits" on public.habits for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
@@ -217,6 +260,33 @@ create policy "Users manage own habit logs" on public.habit_logs for all using (
 
 drop policy if exists "Users manage own tasks" on public.tasks;
 create policy "Users manage own tasks" on public.tasks for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
+drop policy if exists "Duo participants manage own links" on public.duo_links;
+create policy "Duo participants manage own links" on public.duo_links
+  for all to authenticated
+  using (auth.uid() = user_a or auth.uid() = user_b)
+  with check (auth.uid() = user_a or auth.uid() = user_b);
+
+drop policy if exists "Crew members read their crews" on public.crews;
+create policy "Crew members read their crews" on public.crews
+  for select to authenticated
+  using (
+    exists (
+      select 1 from public.crew_members cm
+      where cm.crew_id = id and cm.user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "Authenticated users create crews" on public.crews;
+create policy "Authenticated users create crews" on public.crews
+  for insert to authenticated
+  with check (auth.uid() is not null);
+
+drop policy if exists "Users manage own crew membership" on public.crew_members;
+create policy "Users manage own crew membership" on public.crew_members
+  for all to authenticated
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
 
 drop policy if exists "Users manage own body metrics" on public.body_metrics_phase2;
 create policy "Users manage own body metrics" on public.body_metrics_phase2 for all using (auth.uid() = user_id) with check (auth.uid() = user_id);

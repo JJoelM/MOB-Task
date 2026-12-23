@@ -6,6 +6,7 @@ import {
   Activity,
   CalendarRange,
   CheckCircle2,
+  Flame,
   PanelRightClose,
   PanelRightOpen,
   Send,
@@ -56,6 +57,8 @@ export function AppShell({
     dismissToast,
     sendDuoNudge,
     shieldActive,
+    streakStatus,
+    replayStreakImpact,
     setRequestedProgressTab,
   } = useMob();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -221,13 +224,39 @@ export function AppShell({
 
         {/* Compact Consistency Momentum Pill at Sidebar Bottom */}
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5">
-          <div className="flex items-center justify-between text-xs gap-1">
+          <div className="flex items-center justify-between text-xs gap-1.5">
             <span className="font-medium text-[var(--text-secondary)] tabular-nums">
               {tr(locale, "Inercia estable", "Steady momentum")} ·{" "}
               <strong className="font-bold text-[var(--accent-sage)]">
                 {state.momentum}%
               </strong>
             </span>
+            {streakStatus.currentStreakDays > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (streakStatus.preservedToday) {
+                    replayStreakImpact();
+                  } else {
+                    soundEngine.playTap();
+                    onSelectNav("today");
+                  }
+                }}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold tabular-nums cursor-pointer transition-colors ${
+                  streakStatus.atRiskToday
+                    ? "bg-[var(--accent-action-soft)] text-[var(--accent-action)]"
+                    : "bg-[var(--accent-sage-soft)] text-[var(--accent-sage)]"
+                }`}
+                title={tr(
+                  locale,
+                  "Racha diaria activa",
+                  "Active daily streak"
+                )}
+              >
+                <Flame className="w-3 h-3 shrink-0" aria-hidden="true" />
+                <span>{streakStatus.currentStreakDays}d</span>
+              </button>
+            )}
           </div>
           <div className="mt-2 h-2 rounded-full bg-[var(--bg-muted)] overflow-hidden">
             <motion.div
@@ -298,7 +327,34 @@ export function AppShell({
           </div>
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          {streakStatus.currentStreakDays > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (streakStatus.preservedToday) {
+                  replayStreakImpact();
+                } else {
+                  soundEngine.playTap();
+                  onSelectNav("today");
+                }
+              }}
+              aria-label={tr(
+                locale,
+                `Racha de ${streakStatus.currentStreakDays} días`,
+                `${streakStatus.currentStreakDays}-day streak`
+              )}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-bold tabular-nums cursor-pointer ${
+                streakStatus.atRiskToday
+                  ? "bg-[var(--accent-action-soft)] text-[var(--accent-action)] border-[var(--accent-action)]/30"
+                  : "bg-[var(--accent-sage-soft)] text-[var(--accent-sage)] border-[var(--accent-sage)]/25"
+              }`}
+            >
+              <Flame className="w-3 h-3 shrink-0" aria-hidden="true" />
+              <span>{streakStatus.currentStreakDays}d</span>
+            </button>
+          )}
+
           {shieldActive && (
             <button
               type="button"
@@ -306,7 +362,7 @@ export function AppShell({
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[var(--accent-sage-soft)] text-[var(--accent-sage)] border border-[var(--accent-sage)]/25 text-[11px] font-semibold cursor-pointer"
             >
               <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span>{tr(locale, "Escudo 100%", "100% Shield")}</span>
+              <span className="hidden xs:inline">{tr(locale, "Escudo", "Shield")}</span>
             </button>
           )}
 

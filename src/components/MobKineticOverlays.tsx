@@ -5,6 +5,7 @@ import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import {
   ArrowRight,
   BookMarked,
+  Flame,
   Radio,
   ShieldCheck,
   Sparkles,
@@ -30,6 +31,8 @@ export function MobKineticOverlays() {
     dismissMissionStamp,
     activeHundredMoment,
     acknowledgeHundredMoment,
+    activeStreakImpact,
+    dismissStreakImpact,
   } = useMob();
   const shouldReduceMotion = useReducedMotion();
 
@@ -41,8 +44,13 @@ export function MobKineticOverlays() {
 
   const [displayPct, setDisplayPct] = useState<number>(100);
   const [revealed, setRevealed] = useState<boolean>(false);
+  const [impactStage, setImpactStage] = useState<
+    "frame1" | "frame2" | "settled"
+  >("settled");
   const continueBtnRef = useRef<HTMLButtonElement>(null);
+  const streakContinueBtnRef = useRef<HTMLButtonElement>(null);
   const dialogTitleId = useId();
+  const streakDialogTitleId = useId();
 
   useEffect(() => {
     const sym = instanceRef.current!;
@@ -115,6 +123,45 @@ export function MobKineticOverlays() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeHundredMoment, acknowledgeHundredMoment]);
+
+  // Drive WCAG-safe 2-frame Impact Sequence (<= 2 flashes total, 0 flashes under prefers-reduced-motion)
+  useEffect(() => {
+    if (!activeStreakImpact) return undefined;
+
+    if (shouldReduceMotion) {
+      setImpactStage("settled");
+      return undefined;
+    }
+
+    setImpactStage("frame1");
+    const t1 = setTimeout(() => setImpactStage("frame2"), 70);
+    const t2 = setTimeout(() => setImpactStage("settled"), 145);
+
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [activeStreakImpact, shouldReduceMotion]);
+
+  useEffect(() => {
+    if (!activeStreakImpact || impactStage !== "settled") return undefined;
+    const focusTimer = setTimeout(() => {
+      streakContinueBtnRef.current?.focus();
+    }, 50);
+    return () => clearTimeout(focusTimer);
+  }, [activeStreakImpact, impactStage]);
+
+  useEffect(() => {
+    if (!activeStreakImpact || activeHundredMoment) return undefined;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        dismissStreakImpact();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeStreakImpact, activeHundredMoment, dismissStreakImpact]);
 
   if (!isPrimaryInstance) return null;
 
@@ -410,6 +457,204 @@ export function MobKineticOverlays() {
                 )}
               </AnimatePresence>
             </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* C) Streak Preserved Impact Frames Overlay (WCAG 2.3.1 safe: max 2 crisp impact frames, 0 under reduced motion) */}
+      <AnimatePresence>
+        {activeStreakImpact && !activeHundredMoment && (
+          <motion.div
+            key={activeStreakImpact.id}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={streakDialogTitleId}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: "easeOut" }}
+            className={`fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-5 sm:p-8 ${
+              impactStage === "frame1"
+                ? "bg-[#1B1917] text-[#F7F5F0]"
+                : impactStage === "frame2"
+                  ? "bg-[#C85A32] text-[#F7F5F0]"
+                  : "bg-[var(--bg-canvas)]/96 backdrop-blur-md text-[var(--text-primary)]"
+            }`}
+          >
+            {/* Impact Frame 1: Matte Ink Inversion + Radial Anime Speedlines */}
+            {impactStage === "frame1" && (
+              <div
+                aria-hidden="true"
+                className="relative w-full h-full flex items-center justify-center overflow-hidden"
+              >
+                <svg
+                  viewBox="0 0 800 800"
+                  className="absolute inset-0 w-full h-full object-cover opacity-85"
+                  preserveAspectRatio="xMidYMid slice"
+                >
+                  <g stroke="#F7F5F0" strokeWidth="3.5" strokeLinecap="round">
+                    <line x1="400" y1="400" x2="400" y2="10" />
+                    <line x1="400" y1="400" x2="620" y2="40" />
+                    <line x1="400" y1="400" x2="770" y2="190" />
+                    <line x1="400" y1="400" x2="790" y2="400" />
+                    <line x1="400" y1="400" x2="760" y2="610" />
+                    <line x1="400" y1="400" x2="610" y2="770" />
+                    <line x1="400" y1="400" x2="400" y2="790" />
+                    <line x1="400" y1="400" x2="190" y2="770" />
+                    <line x1="400" y1="400" x2="40" y2="610" />
+                    <line x1="400" y1="400" x2="10" y2="400" />
+                    <line x1="400" y1="400" x2="40" y2="190" />
+                    <line x1="400" y1="400" x2="190" y2="40" />
+                  </g>
+                  <circle cx="400" cy="400" r="150" fill="#1B1917" />
+                </svg>
+                <div
+                  className="relative z-10 text-8xl sm:text-9xl font-black tracking-tighter tabular-nums scale-110"
+                  style={{ fontFamily: "var(--font-display), sans-serif" }}
+                >
+                  {activeStreakImpact.newDays}
+                </div>
+              </div>
+            )}
+
+            {/* Impact Frame 2: Warm Terracotta Kinetic Slash */}
+            {impactStage === "frame2" && (
+              <div
+                aria-hidden="true"
+                className="relative w-full h-full flex items-center justify-center overflow-hidden"
+              >
+                <svg
+                  viewBox="0 0 800 800"
+                  className="absolute inset-0 w-full h-full object-cover"
+                  preserveAspectRatio="xMidYMid slice"
+                >
+                  <polygon
+                    points="0,560 800,190 800,320 0,690"
+                    fill="#1B1917"
+                    opacity="0.92"
+                  />
+                  <polygon
+                    points="0,610 800,240 800,268 0,638"
+                    fill="#F7F5F0"
+                  />
+                </svg>
+                <div
+                  className="relative z-10 text-5xl sm:text-7xl font-black uppercase tracking-[0.14em] text-[#F7F5F0]"
+                  style={{ fontFamily: "var(--font-display), sans-serif" }}
+                >
+                  +{activeStreakImpact.newDays}
+                </div>
+              </div>
+            )}
+
+            {/* Settled Tactile Celebration Card */}
+            {impactStage === "settled" && (
+              <motion.div
+                initial={
+                  shouldReduceMotion
+                    ? { opacity: 0 }
+                    : { opacity: 0, scale: 1.07, y: 8 }
+                }
+                animate={
+                  shouldReduceMotion
+                    ? { opacity: 1 }
+                    : { opacity: 1, scale: 1, y: 0 }
+                }
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                className="max-w-md w-full mx-auto my-auto rounded-3xl border-2 border-[var(--accent-action)] bg-[var(--bg-card)] p-6 sm:p-7 shadow-2xl text-center relative overflow-hidden"
+              >
+                {/* Subtle radial speedline watermark */}
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 400 200"
+                  className="pointer-events-none absolute -top-6 left-0 w-full h-36 opacity-[0.07] text-[var(--accent-action)]"
+                >
+                  <g stroke="currentColor" strokeWidth="2">
+                    <line x1="200" y1="100" x2="20" y2="10" />
+                    <line x1="200" y1="100" x2="110" y2="0" />
+                    <line x1="200" y1="100" x2="290" y2="0" />
+                    <line x1="200" y1="100" x2="380" y2="10" />
+                    <line x1="200" y1="100" x2="400" y2="95" />
+                    <line x1="200" y1="100" x2="0" y2="95" />
+                  </g>
+                </svg>
+
+                <div className="relative z-10">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--accent-action-soft)] text-[var(--accent-action)] text-[11px] font-bold uppercase tracking-[0.14em]">
+                    <Flame className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {tr(
+                        locale,
+                        "Impacto de Constancia",
+                        "Consistency Impact"
+                      )}
+                    </span>
+                  </div>
+
+                  {/* Rolling Day Counter Stamp */}
+                  <div className="mt-4 flex items-center justify-center gap-3">
+                    <span className="text-xl sm:text-2xl font-bold tabular-nums text-[var(--text-tertiary)] line-through decoration-2">
+                      {activeStreakImpact.previousDays}
+                    </span>
+                    <ArrowRight
+                      className="w-5 h-5 text-[var(--accent-action)]"
+                      aria-hidden="true"
+                    />
+                    <span
+                      className="text-6xl sm:text-7xl font-black tracking-tighter tabular-nums text-[var(--accent-action)] leading-none"
+                      style={{ fontFamily: "var(--font-display), sans-serif" }}
+                    >
+                      {activeStreakImpact.newDays}
+                    </span>
+                  </div>
+
+                  <p className="mt-1 text-xs font-bold uppercase tracking-[0.16em] text-[var(--text-secondary)]">
+                    {tr(locale, "Días seguidos en pie", "Consecutive active days")}
+                  </p>
+
+                  <h2
+                    id={streakDialogTitleId}
+                    className="mt-4 text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]"
+                    style={{ fontFamily: "var(--font-display), sans-serif" }}
+                  >
+                    {tr(locale, "RACHA CONSERVADA", "STREAK PRESERVED")}
+                  </h2>
+
+                  <p className="mt-2 text-sm text-[var(--text-secondary)] leading-relaxed">
+                    {tr(
+                      locale,
+                      "Aseguraste el puente entre ayer y hoy. La inercia sigue de tu lado: aprovecha este impulso para cerrar tu siguiente bloque.",
+                      "You bridged yesterday into today. Momentum is on your side—ride this push into your next block."
+                    )}
+                  </p>
+
+                  <div className="mt-4 inline-flex max-w-full items-center gap-1.5 rounded-xl bg-[var(--bg-muted)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                    <span className="shrink-0">
+                      {tr(locale, "Asegurada con:", "Secured with:")}
+                    </span>
+                    <span className="font-semibold text-[var(--text-primary)] truncate">
+                      {activeStreakImpact.triggerAction}
+                    </span>
+                  </div>
+
+                  <button
+                    ref={streakContinueBtnRef}
+                    type="button"
+                    onClick={dismissStreakImpact}
+                    className="min-h-11 mt-6 w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[var(--accent-action)] text-white px-5 py-3 text-sm font-semibold shadow-sm hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer"
+                  >
+                    <span>
+                      {tr(
+                        locale,
+                        "Seguir sumando hoy",
+                        "Keep building today"
+                      )}
+                    </span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </motion.div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { NavSection } from "@/types/mob";
 import { MobProvider, useMob } from "@/context/MobContext";
 import { OnboardingFlow } from "@/components/OnboardingFlow";
@@ -16,6 +16,7 @@ import { MissionFocusOverlay } from "@/components/MissionFocusOverlay";
 function MobWorkspace() {
   const { state, hydrated, setRequestedProgressTab } = useMob();
   const [activeNav, setActiveNav] = useState<NavSection>("today");
+  const shouldReduceMotion = useReducedMotion();
 
   if (!hydrated) {
     return (
@@ -38,9 +39,9 @@ function MobWorkspace() {
         <AnimatePresence mode="wait">
           <motion.div
             key={activeNav}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
+            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+            animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -4 }}
             transition={{ duration: 0.16, ease: "easeOut" }}
             className="min-w-0 w-full max-w-full"
           >
@@ -50,6 +51,7 @@ function MobWorkspace() {
                   setRequestedProgressTab("gym");
                   setActiveNav("progress");
                 }}
+                onOpenNutrition={() => setActiveNav("nutrition")}
               />
             )}
             {activeNav === "plan" && <PlanView />}

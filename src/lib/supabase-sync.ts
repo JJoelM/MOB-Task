@@ -131,6 +131,45 @@ export async function sendSupabaseMagicLink(
   };
 }
 
+export async function signInWithSupabaseGoogle(
+  locale: AppLocale,
+  redirectTo?: string
+): Promise<{ ok: boolean; message: string }> {
+  if (!supabase) {
+    return {
+      ok: false,
+      message: tr(
+        locale,
+        "Configura NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_ANON_KEY primero.",
+        "Configure NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY first."
+      ),
+    };
+  }
+
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: {
+      ...(redirectTo ? { redirectTo } : {}),
+    },
+  });
+
+  if (error) {
+    return {
+      ok: false,
+      message: error.message,
+    };
+  }
+
+  return {
+    ok: true,
+    message: tr(
+      locale,
+      "Redirigiendo a Google para conectar tu cuenta...",
+      "Redirecting to Google to connect your account..."
+    ),
+  };
+}
+
 export async function pullCloudStateSnapshot(userId: string): Promise<{
   payload: Partial<MobState> | null;
   updatedAt: string | null;
