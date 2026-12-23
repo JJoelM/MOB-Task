@@ -633,4 +633,39 @@ describe("GET /api/nutrition/search Route Handler", () => {
     }
     expect(lastStatus).toBe(429);
   });
+
+  it("degrades cleanly to offline_fallback when upstream returns non-JSON HTML error pages and rejects whitespace queries", async () => {
+    const wsRes = await GET(
+      new Request("http://localhost:3000/api/nutrition/search?q=%20%20%20", {
+        headers: {
+          "cf-connecting-ip": "203.0.113.41",
+          "sec-fetch-site": "same-origin",
+        },
+      })
+    );
+    expect(wsRes.status).toBe(400);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        new Response("<html><body>502 Bad Gateway</body></html>", {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        })
+      )
+    );
+
+    const htmlRes = await GET(
+      new Request("http://localhost:3000/api/nutrition/search?q=milanesa", {
+        headers: {
+          "cf-connecting-ip": "203.0.113.42",
+          "sec-fetch-site": "same-origin",
+        },
+      })
+    );
+    expect(htmlRes.status).toBe(200);
+    const body = await htmlRes.json();
+    expect(body.sourceUsed).toBe("offline_fallback");
+    expect(body.items).toEqual([]);
+  });
 });

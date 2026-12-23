@@ -291,4 +291,38 @@ describe("Daily Streak Preservation Engine (calculateDailyStreakStatus)", () => 
       atRiskToday: false,
     });
   });
+
+  it("handles empty history, duplicate dates, future dates, malformed strings, and year boundaries safely", () => {
+    expect(
+      calculateDailyStreakStatus({ activeDates: [], todayKey: "2026-01-01" })
+    ).toEqual({
+      currentStreakDays: 0,
+      previousStreakDays: 0,
+      yesterdayActive: false,
+      todayActive: false,
+      preservedToday: false,
+      atRiskToday: false,
+    });
+
+    expect(
+      calculateDailyStreakStatus({
+        activeDates: [
+          "invalid-date",
+          "2025-12-30",
+          "2025-12-31",
+          "2025-12-31", // duplicate
+          "2026-01-01",
+          "2026-01-02", // future date should not inflate streak
+        ],
+        todayKey: "2026-01-01",
+      })
+    ).toEqual({
+      currentStreakDays: 3,
+      previousStreakDays: 2,
+      yesterdayActive: true,
+      todayActive: true,
+      preservedToday: true,
+      atRiskToday: false,
+    });
+  });
 });

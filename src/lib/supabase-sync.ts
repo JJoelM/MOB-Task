@@ -24,6 +24,68 @@ export function sanitizeSnapshotForCloud(state: MobState): MobState {
   };
 }
 
+function mergeSafeRemoteSnapshot(
+  localState: MobState,
+  remotePayload: Partial<MobState>
+): MobState {
+  const safeCharge =
+    typeof remotePayload.mobCharge === "number" &&
+    Number.isFinite(remotePayload.mobCharge)
+      ? Math.max(0, Math.min(99, Math.round(remotePayload.mobCharge)))
+      : localState.mobCharge;
+  const safeMomentum =
+    typeof remotePayload.momentum === "number" &&
+    Number.isFinite(remotePayload.momentum)
+      ? Math.max(0, Math.min(100, Math.round(remotePayload.momentum)))
+      : localState.momentum;
+
+  return {
+    ...localState,
+    ...remotePayload,
+    locale: normalizeAppLocale(remotePayload.locale ?? localState.locale),
+    mobCharge: safeCharge,
+    momentum: safeMomentum,
+    habits: Array.isArray(remotePayload.habits)
+      ? remotePayload.habits
+      : localState.habits,
+    habitLogs: Array.isArray(remotePayload.habitLogs)
+      ? remotePayload.habitLogs
+      : localState.habitLogs,
+    tasks: Array.isArray(remotePayload.tasks)
+      ? remotePayload.tasks
+      : localState.tasks,
+    gymSets: Array.isArray(remotePayload.gymSets)
+      ? remotePayload.gymSets
+      : localState.gymSets,
+    nutritionLogs: Array.isArray(remotePayload.nutritionLogs)
+      ? remotePayload.nutritionLogs
+      : localState.nutritionLogs,
+    closedDayDates: Array.isArray(remotePayload.closedDayDates)
+      ? remotePayload.closedDayDates
+      : localState.closedDayDates,
+    streakCelebratedDates: Array.isArray(remotePayload.streakCelebratedDates)
+      ? remotePayload.streakCelebratedDates
+      : localState.streakCelebratedDates,
+    attributeXp:
+      remotePayload.attributeXp && typeof remotePayload.attributeXp === "object"
+        ? {
+            energia:
+              Number(remotePayload.attributeXp.energia) ||
+              localState.attributeXp.energia,
+            fuerza:
+              Number(remotePayload.attributeXp.fuerza) ||
+              localState.attributeXp.fuerza,
+            enfoque:
+              Number(remotePayload.attributeXp.enfoque) ||
+              localState.attributeXp.enfoque,
+            disciplina:
+              Number(remotePayload.attributeXp.disciplina) ||
+              localState.attributeXp.disciplina,
+          }
+        : localState.attributeXp,
+  };
+}
+
 export function pickPreferredSnapshot(params: {
   localState: MobState;
   localUpdatedAtIso: string | null;
@@ -41,11 +103,7 @@ export function pickPreferredSnapshot(params: {
   if (!localState.onboarded && remotePayload.onboarded) {
     return {
       chosen: "remote",
-      mergedState: {
-        ...localState,
-        ...remotePayload,
-        locale: normalizeAppLocale(remotePayload.locale ?? localState.locale),
-      },
+      mergedState: mergeSafeRemoteSnapshot(localState, remotePayload),
     };
   }
 
@@ -55,11 +113,7 @@ export function pickPreferredSnapshot(params: {
   if (Number.isFinite(remoteMs) && remoteMs > (Number.isFinite(localMs) ? localMs : 0)) {
     return {
       chosen: "remote",
-      mergedState: {
-        ...localState,
-        ...remotePayload,
-        locale: normalizeAppLocale(remotePayload.locale ?? localState.locale),
-      },
+      mergedState: mergeSafeRemoteSnapshot(localState, remotePayload),
     };
   }
 
