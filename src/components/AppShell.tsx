@@ -27,6 +27,7 @@ import {
 } from "@/lib/i18n";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { MobKineticOverlays } from "@/components/MobKineticOverlays";
+import { MobLogoMark } from "@/components/ui/MobLogoMark";
 import { soundEngine } from "@/lib/sound";
 
 const NAV_ITEMS: {
@@ -109,9 +110,7 @@ export function AppShell({
               )}
               className="flex items-center gap-2.5 text-left rounded-xl p-1 -ml-1 hover:bg-[var(--bg-muted)]/70 transition-colors cursor-pointer min-w-0"
             >
-              <div className="w-8 h-8 rounded-xl bg-[var(--text-primary)] text-[var(--bg-canvas)] flex items-center justify-center font-bold text-sm shrink-0">
-                M
-              </div>
+              <MobLogoMark className="w-8 h-8" />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span
@@ -296,9 +295,7 @@ export function AppShell({
           )}
           className="flex items-center gap-2 text-left rounded-xl py-1 pr-1.5 cursor-pointer"
         >
-          <div className="w-7 h-7 rounded-lg bg-[var(--text-primary)] text-[var(--bg-canvas)] flex items-center justify-center font-bold text-xs shrink-0">
-            M
-          </div>
+          <MobLogoMark className="w-7 h-7" />
           <div>
             <span
               className={`font-bold text-base tracking-tight leading-none tabular-nums inline-flex items-baseline gap-1 ${
